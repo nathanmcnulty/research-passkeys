@@ -58,6 +58,10 @@ Describe 'Whole login distribution: <Mode>' -ForEach $cases {
                 if ($global:PSPasskeyFixtureGroup.issueCookie) {
                     $cookie=[Net.Cookie]::new('ESTSAUTH','SYNTHETIC-COOKIE','/',$global:PSPasskeyFixtureGroup.cookieDomain);$cookie.Secure=$true;$WebSession.Cookies.Add($cookie)
                 }
+                # Phase 1 fixture: an explicit response to the first assertion POST only (never sso_reload).
+                if ($null -ne $global:PSPasskeyFixtureGroup.assertionResponse -and [string]$Uri -ceq 'https://login.microsoftonline.com/common/login') {
+                    return @{StatusCode=200;Content=$global:PSPasskeyFixtureGroup.assertionResponse}
+                }
                 return @{StatusCode=200;Content=(@{pgid=$global:PSPasskeyFixtureGroup.page;urlLogin='/common/login';sessionId='fixture-session';canary='fixture-canary';sFT='fixture-token';sCtx='fixture-context';correlationId='fixture-correlation'} | ConvertTo-Json -Compress)}
             }
             if ($Uri -match '/appverify$|/kmsi$') { return @{StatusCode=200;Content='{}'} }
@@ -76,7 +80,7 @@ Describe 'Whole login distribution: <Mode>' -ForEach $cases {
     AfterAll { $global:PSPasskeyFixtureGroup.key.Dispose();Remove-Variable PSPasskeyFixtureGroup -Scope Global;if ($mode -eq 'module') {Remove-Module Passkey -ErrorAction SilentlyContinue} }
     BeforeEach {
         $global:PSPasskeyFixtureGroup.requests=[Collections.Generic.List[object]]::new();$global:PSPasskeyFixtureGroup.signRequests=[Collections.Generic.List[object]]::new()
-        $global:PSPasskeyFixtureGroup.assertion=$null;$global:PSPasskeyFixtureGroup.issueCookie=$true;$global:PSPasskeyFixtureGroup.cookieDomain='login.microsoftonline.com';$global:PSPasskeyFixtureGroup.page='';$global:PSPasskeyFixtureGroup.invalidConfig=$false;$global:PSPasskeyFixtureGroup.failSigner=$false
+        $global:PSPasskeyFixtureGroup.assertion=$null;$global:PSPasskeyFixtureGroup.issueCookie=$true;$global:PSPasskeyFixtureGroup.cookieDomain='login.microsoftonline.com';$global:PSPasskeyFixtureGroup.page='';$global:PSPasskeyFixtureGroup.invalidConfig=$false;$global:PSPasskeyFixtureGroup.failSigner=$false;$global:PSPasskeyFixtureGroup.assertionResponse=$null
         Mock Invoke-WebRequest {Invoke-FixtureWeb $Uri $Method $Body $WebSession}
         Mock Invoke-RestMethod {Invoke-FixtureSign $Uri $Body}
         Mock Start-Sleep {}
@@ -125,6 +129,49 @@ Describe 'Whole login distribution: <Mode>' -ForEach $cases {
         {Invoke-FixtureLogin @{KeyVaultName='fixturevault';KeyVaultKeyName='fixture-key';KeyVaultAccessToken='SYNTHETIC-TOKEN'}} | Should -Throw '*assertion generation failed*'
         $global:PSPasskeyFixtureGroup.signRequests.Count | Should -Be 3
         $global:PSPasskeyFixtureGroup.assertion | Should -BeNullOrEmpty
+    }
+    It 'proceeds to exactly one sso_reload only after an accepted assertion response' {
+        $global:PSPasskeyFixtureGroup.assertionResponse='{"sessionId":"fixture-session"}'
+        $result=Invoke-FixtureLogin
+        $posts=@($global:PSPasskeyFixtureGroup.requests | Where-Object { $_.Body.assertion })
+        $posts.Count | Should -Be 2
+        $posts[0].Uri | Should -BeExactly 'https://login.microsoftonline.com/common/login'
+        $posts[1].Uri | Should -BeExactly 'https://login.microsoftonline.com/common/login?sso_reload=true'
+        $posts[1].Body.flowToken | Should -BeExactly 'fixture-flow'
+        $result.Success | Should -BeTrue
+        $result.UserPresenceVerified | Should -BeFalse
+        $result.UserVerificationVerified | Should -BeFalse
+    }
+    It 'stops on a rejected assertion response before sso_reload even with a session cookie: <Label>' -ForEach @(
+        @{Label='sErrorCode';Content='{"sErrorCode":"999999","sErrTxt":"SYNTHETIC-ERROR-TEXT"}'},
+        @{Label='error';Content='{"error":"SYNTHETIC-ERROR"}'},
+        @{Label='errorCode';Content='{"errorCode":"SYNTHETIC-ERROR-CODE"}'},
+        @{Label='error text';Content='{"sErrTxt":"SYNTHETIC-ERROR-TEXT"}'},
+        @{Label='service exception';Content='{"strServiceExceptionMessage":"SYNTHETIC-EXCEPTION"}'},
+        @{Label='config page';Content='<html><script>$Config={"pgid":"ConvergedError","sErrorCode":"999999","sErrTxt":"SYNTHETIC-ERROR-TEXT"};</script></html>'}
+    ) {
+        $global:PSPasskeyFixtureGroup.assertionResponse=$Content
+        $caught=$null
+        try { $null=Invoke-FixtureLogin } catch { $caught=$_ }
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Exception.Message | Should -BeLike '*denied by the server; details suppressed*'
+        $caught.Exception.Message | Should -Not -Match 'SYNTHETIC|999999'
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object { $_.Body.assertion }).Count | Should -Be 1
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object Uri -ceq 'https://login.microsoftonline.com/common/login?sso_reload=true').Count | Should -Be 0
+    }
+    It 'does not send sso_reload after an unsupported pending interaction: <_>' -ForEach @('ConvergedConsent','TenantRestrictions','CmsiInterrupt') {
+        $global:PSPasskeyFixtureGroup.assertionResponse=(@{pgid=$_;sCtx='fixture-context';sFT='fixture-token'} | ConvertTo-Json -Compress)
+        {Invoke-FixtureLogin} | Should -Throw
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object { $_.Body.assertion }).Count | Should -Be 1
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object Uri -ceq 'https://login.microsoftonline.com/common/login?sso_reload=true').Count | Should -Be 0
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object Uri -match '/appverify').Count | Should -Be 0
+    }
+    It 'routes a supported pending interaction to its own endpoint instead of sso_reload' {
+        $global:PSPasskeyFixtureGroup.assertionResponse='{"pgid":"KmsiInterrupt","sCtx":"fixture-context","sFT":"fixture-token","canary":"fixture-canary","correlationId":"fixture-correlation"}'
+        (Invoke-FixtureLogin).Success | Should -BeTrue
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object { $_.Body.assertion }).Count | Should -Be 1
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object Uri -ceq 'https://login.microsoftonline.com/common/login?sso_reload=true').Count | Should -Be 0
+        @($global:PSPasskeyFixtureGroup.requests | Where-Object Uri -match '/kmsi$').Count | Should -Be 1
     }
     It 'returns cookie only by explicit request' { (Invoke-FixtureLogin @{IncludeAuthenticationCookie=$true}).AuthenticationCookieValue | Should -BeExactly 'SYNTHETIC-COOKIE' }
     It 'does not accept foreign-domain or absent cookies' {

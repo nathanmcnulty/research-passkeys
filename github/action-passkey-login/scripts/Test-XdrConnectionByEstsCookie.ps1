@@ -60,54 +60,98 @@ $securityPortal = Invoke-WebRequest `
     -Uri $securityPortalUri `
     -Verbose:$false
 
-if ($securityPortal.InputFields.name -notcontains 'code') {
-    try {
-        $securityPortal.Content -match '{(.*)}' | Out-Null
-        $sessionInformation = $Matches[0] | ConvertFrom-Json
-    } catch {
-        throw "Failed to complete XDR authentication flow using cookie '$EstsCookieName'."
+# The hidden 'code' belongs to the Defender SSO form returned after Entra sign-in.
+$portalInputFields = @($securityPortal.InputFields | Where-Object { $null -ne $_ })
+if (@($portalInputFields | Where-Object { [string]$_.name -ieq 'code' }).Count -eq 0) {
+    $errorCode = $null
+    $config = [regex]::Match([string]$securityPortal.Content, '{(.*)}')
+    if ($config.Success) {
+        try {
+            $sessionInformation = $config.Value | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+            $errorCode = [string]$sessionInformation.sErrorCode
+        } catch {
+            $Error.Remove($_)
+        }
     }
 
-    if ($sessionInformation.sErrorCode -eq '50058') {
+    if ($errorCode -eq '50058') {
         throw "Session information is not sufficient for XDR single sign-on using cookie '$EstsCookieName'. Acquire a fresh ESTSAUTH cookie and try again."
     }
 
-    if ($sessionInformation.sErrorCode) {
-        throw "XDR authentication flow failed with error code $($sessionInformation.sErrorCode) using cookie '$EstsCookieName'."
+    if ($errorCode -cmatch '\A[0-9]{5,8}\z') {
+        throw "XDR authentication flow failed with error code $errorCode using cookie '$EstsCookieName'."
     }
 
-    throw "XDR authentication flow failed using cookie '$EstsCookieName'."
+    throw "Required field 'code' is missing from the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
 }
 
+# Validate every required field before any POST: exactly one occurrence, non-blank string.
 $requiredFields = @('code', 'id_token', 'state', 'session_state', 'correlation_id')
+$body = [ordered]@{}
 foreach ($field in $requiredFields) {
-    if (-not ($securityPortal.InputFields.name -contains $field)) {
-        throw "Required field '$field' is missing from the XDR response when using cookie '$EstsCookieName'."
+    $candidates = @($portalInputFields | Where-Object { [string]$_.name -ieq $field })
+    if ($candidates.Count -eq 0) {
+        throw "Required field '$field' is missing from the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
     }
+    if ($candidates.Count -gt 1) {
+        throw "Required field '$field' is duplicated in the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
+    }
+    if ($candidates[0].type -ine 'hidden') {
+        throw "Required field '$field' is not hidden in the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
+    }
+    $value = $candidates[0].value
+    if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) {
+        throw "Required field '$field' is blank in the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
+    }
+    $body[$field] = $value
 }
 
-$body = @{}
-foreach ($field in $requiredFields) {
-    $body[$field] = $securityPortal.InputFields | Where-Object { $_.name -eq $field } | Select-Object -ExpandProperty value
-}
-
+$postErrors = @()
 try {
     $portalResponses = @(Invoke-WebRequest `
         -UseBasicParsing `
-        -ErrorAction Stop `
+        -ErrorAction SilentlyContinue `
+        -ErrorVariable postErrors `
+        -MaximumRedirection 0 `
+        -SkipHttpErrorCheck `
         -WebSession $session `
         -Method Post `
         -Uri $securityPortalUri `
         -Body $body `
-        -Verbose:$false)
+        -Verbose:$false `
+        -Debug:$false)
     if ($portalResponses.Count -ne 1) { throw 'Ambiguous portal response.' }
     $portalResponse = $portalResponses[0]
+    $postStatus = [int]$portalResponse.StatusCode
+    foreach ($record in $postErrors) {
+        if ($record.FullyQualifiedErrorId -cne 'MaximumRedirectExceeded,Microsoft.PowerShell.Commands.InvokeWebRequestCommand' -or
+            $postStatus -notin @(301, 302, 303)) { throw 'Unexpected portal transport error.' }
+    }
+    if ($postStatus -in @(301, 302, 303)) {
+        # Follow the portal's post-login redirect as a GET, without resending form values.
+        $locations = @($portalResponse.Headers.Location)
+        if ($locations.Count -ne 1 -or [string]::IsNullOrWhiteSpace([string]$locations[0])) { throw 'Invalid portal redirect.' }
+        $destination = [uri]::new([uri]$securityPortalUri, [string]$locations[0])
+        if ($destination.Scheme -cne 'https' -or $destination.Host -ine 'security.microsoft.com' -or
+            $destination.Port -ne 443 -or $destination.UserInfo) { throw 'Untrusted portal redirect.' }
+        $portalResponse = Invoke-WebRequest `
+            -UseBasicParsing `
+            -ErrorAction Stop `
+            -WebSession $session `
+            -Method Get `
+            -Uri $destination.AbsoluteUri `
+            -Verbose:$false `
+            -Debug:$false
+    }
     if (-not $portalResponse -or [int]$portalResponse.StatusCode -lt 200 -or [int]$portalResponse.StatusCode -ge 300) {
         throw 'Unsuccessful portal response.'
     }
 } catch {
     # Do not expose exception details or server content containing authentication material.
+    $Error.Remove($_)
     throw 'XDR portal bootstrap form exchange failed; authenticated access remains unverified.'
+} finally {
+    foreach ($record in $postErrors) { $Error.Remove($record) }
 }
 
 $xdrCookies = $session.Cookies.GetCookies('https://security.microsoft.com')

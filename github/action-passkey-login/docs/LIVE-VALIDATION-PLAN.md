@@ -68,7 +68,7 @@ Use `workflow_dispatch` on trusted main initially. Do not execute untrusted cand
 
 The reviewed candidate can read or exfiltrate the private key released to its job, even when logs are masked. Environment approval is admission to that trust boundary, not a sandbox.
 
-Current XDR helper limitation: even successful form exchange plus portal cookies proves only portal-bootstrap evidence. It does not prove authenticated XDR readback or tenant identity. The bounded bootstrap fix must not become an XDR-authentication badge.
+Current XDR helper limitation: even successful form exchange plus portal cookies proves only portal-bootstrap evidence. It does not prove authenticated XDR readback or tenant identity. The bounded bootstrap fix must not become an XDR-authentication badge. A live attempt should report the Entra assertion-response stage separately from the portal-form stage. The README section "Two separate stages for downstream maintainers" defines them. Portal-form validation alone does not show that an assertion was accepted.
 
 Exit: first real receipt for the exact reviewed revision; negative tests must show no live pass on missing configuration, failed exchange, absent cookie or unsuccessful authenticated readback.
 
