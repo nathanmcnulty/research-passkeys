@@ -96,7 +96,7 @@ foreach ($field in $requiredFields) {
     if ($candidates.Count -gt 1) {
         throw "Required field '$field' is duplicated in the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
     }
-    if ($candidates[0].type -ine 'hidden') {
+    if ($candidates[0].type -isnot [string] -or $candidates[0].type -ine 'hidden') {
         throw "Required field '$field' is not hidden in the XDR response when using cookie '$EstsCookieName'; the portal form was not submitted."
     }
     $value = $candidates[0].value
@@ -106,52 +106,48 @@ foreach ($field in $requiredFields) {
     $body[$field] = $value
 }
 
-$postErrors = @()
+$destination = [uri]$securityPortalUri
+$method = 'Post'
 try {
-    $portalResponses = @(Invoke-WebRequest `
-        -UseBasicParsing `
-        -ErrorAction SilentlyContinue `
-        -ErrorVariable postErrors `
-        -MaximumRedirection 0 `
-        -SkipHttpErrorCheck `
-        -WebSession $session `
-        -Method Post `
-        -Uri $securityPortalUri `
-        -Body $body `
-        -Verbose:$false `
-        -Debug:$false)
-    if ($portalResponses.Count -ne 1) { throw 'Ambiguous portal response.' }
-    $portalResponse = $portalResponses[0]
-    $postStatus = [int]$portalResponse.StatusCode
-    foreach ($record in $postErrors) {
-        if ($record.FullyQualifiedErrorId -cne 'MaximumRedirectExceeded,Microsoft.PowerShell.Commands.InvokeWebRequestCommand' -or
-            $postStatus -notin @(301, 302, 303)) { throw 'Unexpected portal transport error.' }
-    }
-    if ($postStatus -in @(301, 302, 303)) {
-        # Follow the portal's post-login redirect as a GET, without resending form values.
-        $locations = @($portalResponse.Headers.Location)
+    for ($redirects = 0; $redirects -le 5; $redirects++) {
+        $request = @{
+            UseBasicParsing = $true
+            MaximumRedirection = 0
+            SkipHttpErrorCheck = $true
+            WebSession = $session
+            Method = $method
+            Uri = $destination.AbsoluteUri
+            Verbose = $false
+            Debug = $false
+        }
+        if ($method -eq 'Post') { $request.Body = $body }
+        $transportErrors = @()
+        try {
+            $responses = @(Invoke-WebRequest @request -ErrorAction SilentlyContinue -ErrorVariable transportErrors)
+            if ($responses.Count -ne 1) { throw 'Ambiguous portal response.' }
+            $response = $responses[0]
+            $status = [int]$response.StatusCode
+            foreach ($record in $transportErrors) {
+                if ($record.FullyQualifiedErrorId -cne 'MaximumRedirectExceeded,Microsoft.PowerShell.Commands.InvokeWebRequestCommand' -or
+                    $status -notin @(301, 302, 303)) { throw 'Unexpected portal transport error.' }
+            }
+        } finally {
+            foreach ($record in $transportErrors) { $Error.Remove($record) }
+        }
+        if ($status -ge 200 -and $status -lt 300) { break }
+        if ($status -notin @(301, 302, 303) -or $redirects -eq 5) { throw 'Unsuccessful portal response.' }
+
+        # Resolve each hop against the last validated URI. The form is sent only once.
+        $locations = @($response.Headers.Location)
         if ($locations.Count -ne 1 -or [string]::IsNullOrWhiteSpace([string]$locations[0])) { throw 'Invalid portal redirect.' }
-        $destination = [uri]::new([uri]$securityPortalUri, [string]$locations[0])
+        $destination = [uri]::new($destination, [string]$locations[0])
         if ($destination.Scheme -cne 'https' -or $destination.Host -ine 'security.microsoft.com' -or
             $destination.Port -ne 443 -or $destination.UserInfo) { throw 'Untrusted portal redirect.' }
-        $portalResponse = Invoke-WebRequest `
-            -UseBasicParsing `
-            -ErrorAction Stop `
-            -WebSession $session `
-            -Method Get `
-            -Uri $destination.AbsoluteUri `
-            -Verbose:$false `
-            -Debug:$false
-    }
-    if (-not $portalResponse -or [int]$portalResponse.StatusCode -lt 200 -or [int]$portalResponse.StatusCode -ge 300) {
-        throw 'Unsuccessful portal response.'
+        $method = 'Get'
     }
 } catch {
-    # Do not expose exception details or server content containing authentication material.
     $Error.Remove($_)
     throw 'XDR portal bootstrap form exchange failed; authenticated access remains unverified.'
-} finally {
-    foreach ($record in $postErrors) { $Error.Remove($record) }
 }
 
 $xdrCookies = $session.Cookies.GetCookies('https://security.microsoft.com')

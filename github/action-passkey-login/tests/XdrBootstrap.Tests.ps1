@@ -44,6 +44,8 @@ Describe 'XDR portal bootstrap evidence boundary' {
         $global:XdrBootstrapFixture.postFailure = $false
         $global:XdrBootstrapFixture.postStatus = 200
         $global:XdrBootstrapFixture.redirect = $null
+        $global:XdrBootstrapFixture.redirectRequests = [Collections.Generic.List[object]]::new()
+        $global:XdrBootstrapFixture.redirectResponses = @{ 'https://security.microsoft.com/landing' = @{StatusCode=200} }
         $global:XdrBootstrapFixture.postShape = 'single'
         $global:XdrBootstrapFixture.cookieName = 'anonymous-tracking'
         $global:XdrBootstrapFixture.getSessions = [Collections.Generic.List[object]]::new()
@@ -51,9 +53,9 @@ Describe 'XDR portal bootstrap evidence boundary' {
         Mock Invoke-RestMethod { throw 'Unexpected REST request in offline fixture.' }
         Mock Invoke-WebRequest {
             if ($Uri -eq 'https://login.microsoftonline.com/error') { return @{Content='';InputFields=@()} }
-            if ($Uri -eq 'https://security.microsoft.com/landing') {
-                $global:XdrBootstrapFixture.redirectRequest = @{Method=$Method;Session=$WebSession;Body=$Body}
-                return @{StatusCode=200}
+            if ($global:XdrBootstrapFixture.redirectResponses.ContainsKey([string]$Uri)) {
+                $global:XdrBootstrapFixture.redirectRequests.Add(@{Uri=[string]$Uri;Method=$Method;Session=$WebSession;Body=$Body;Limit=$MaximumRedirection})
+                return $global:XdrBootstrapFixture.redirectResponses[[string]$Uri]
             }
             if ($Uri -ne $global:XdrBootstrapFixture.expectedPortalUri) { throw 'Unexpected fixture destination.' }
             if ($Method -eq 'Get') {
@@ -176,10 +178,52 @@ Describe 'XDR portal bootstrap evidence boundary' {
         $result.BootstrapCompleted | Should -BeTrue
         $result.AuthenticationVerified | Should -BeFalse
         $global:XdrBootstrapFixture.posts.Count | Should -Be 1
-        $get = $global:XdrBootstrapFixture.redirectRequest
+        $get = $global:XdrBootstrapFixture.redirectRequests[0]
+        $get.Limit | Should -Be 0
         $get.Method | Should -Be 'Get'
         $get.Body | Should -BeNullOrEmpty
         [object]::ReferenceEquals($get.Session, $global:XdrBootstrapFixture.posts[0].Session) | Should -BeTrue
+    }
+    It 'follows each same-origin hop as a GET in the original session' {
+        $global:XdrBootstrapFixture.postStatus = 302
+        $global:XdrBootstrapFixture.redirect = '/landing'
+        $global:XdrBootstrapFixture.redirectResponses['https://security.microsoft.com/landing'] = @{StatusCode=303;Headers=@{Location='next'}}
+        $global:XdrBootstrapFixture.redirectResponses['https://security.microsoft.com/next'] = @{StatusCode=200}
+
+        $result = & $script:helper -EstsCookieValue 'SYNTHETIC-ESTS'
+        $result.ValidationScope | Should -BeExactly 'PortalBootstrapOnly'
+        $result.AuthenticationVerified | Should -BeFalse
+        $global:XdrBootstrapFixture.posts.Count | Should -Be 1
+        $global:XdrBootstrapFixture.redirectRequests.Count | Should -Be 2
+        $global:XdrBootstrapFixture.redirectRequests[1].Uri | Should -BeExactly 'https://security.microsoft.com/next'
+        foreach ($get in $global:XdrBootstrapFixture.redirectRequests) {
+            $get.Method | Should -Be 'Get'
+            $get.Limit | Should -Be 0
+            $get.Body | Should -BeNullOrEmpty
+            [object]::ReferenceEquals($get.Session, $global:XdrBootstrapFixture.posts[0].Session) | Should -BeTrue
+        }
+    }
+    It 'rejects a second-hop <Kind> before following it' -ForEach @(
+        @{Kind='off-origin bounce'; Location='https://login.microsoftonline.com/SYNTHETIC-HOP'},
+        @{Kind='downgrade'; Location='http://security.microsoft.com/SYNTHETIC-HOP'},
+        @{Kind='nonstandard port'; Location='https://security.microsoft.com:444/SYNTHETIC-HOP'},
+        @{Kind='user information'; Location='https://SYNTHETIC-USER@security.microsoft.com/hop'}
+    ) {
+        $global:XdrBootstrapFixture.postStatus = 302
+        $global:XdrBootstrapFixture.redirect = '/landing'
+        $global:XdrBootstrapFixture.redirectResponses['https://security.microsoft.com/landing'] = @{StatusCode=302;Headers=@{Location=$Location}}
+        Get-FixtureFailure | Should -BeLike '*form exchange failed*'
+        $global:XdrBootstrapFixture.posts.Count | Should -Be 1
+        $global:XdrBootstrapFixture.redirectRequests.Count | Should -Be 1
+        Should -Invoke Invoke-WebRequest -Times 4 -Exactly
+    }
+    It 'stops after five validated redirect GETs' {
+        $global:XdrBootstrapFixture.postStatus = 302
+        $global:XdrBootstrapFixture.redirect = '/landing'
+        $global:XdrBootstrapFixture.redirectResponses['https://security.microsoft.com/landing'] = @{StatusCode=302;Headers=@{Location='/landing'}}
+        Get-FixtureFailure | Should -BeLike '*form exchange failed*'
+        $global:XdrBootstrapFixture.posts.Count | Should -Be 1
+        $global:XdrBootstrapFixture.redirectRequests.Count | Should -Be 5
     }
     It 'rejects an off-origin post-login redirect without exposing its URL' {
         $global:XdrBootstrapFixture.postStatus = 302

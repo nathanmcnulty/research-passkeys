@@ -1,5 +1,9 @@
 # Changelog
 
+## Source package 0.5.2 (unreleased)
+
+- Validate each redirect after the Defender form POST and follow up to five same-origin HTTPS hops as GET requests. Bootstrap results continue to require separate tenant readback for authentication verification.
+
 ## Source package 0.5.1 (unreleased)
 
 - Require one nonblank hidden input for each of the five XDR portal form fields. Submit the validated fields once to the same portal URL and session with any same-origin post-login redirect followed as a GET. Keep the result scoped to `PortalBootstrapOnly` with `AuthenticationVerified = false`.
