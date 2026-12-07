@@ -8,6 +8,14 @@ BeforeAll {
     $childPidFile = Join-Path $TestDrive 'fixture-child.pid'
     $fakeGh = New-FakeGitHubCli -Directory (Join-Path $TestDrive 'native-gh')
     $childExecutable = if ($IsWindows) { $fakeGh } else { (Get-Command sleep -CommandType Application | Select-Object -First 1).Source }
+    if ($IsLinux) {
+        # Linux reports the actual executable, even when sleep is a multicall symlink.
+        $resolved = @(& realpath -- $childExecutable)
+        if ($LASTEXITCODE -ne 0 -or $resolved.Count -ne 1 -or -not [IO.File]::Exists($resolved[0])) {
+            throw 'Could not resolve the synthetic fixture child executable.'
+        }
+        $childExecutable = $resolved[0]
+    }
     $env:PASSKEY_TEST_CHILD_PID = $childPidFile
 }
 AfterAll {

@@ -59,8 +59,15 @@ case "$PASSKEY_TEST_CLI_MODE" in
             exec sleep 12
         ) &
         child=$!
+        # Read the Linux boot-relative start tick (field 22). Strip through the
+        # last closing parenthesis so the comm field cannot shift the indices.
+        start=
+        if [ -r "/proc/$child/stat" ] && IFS= read -r stat < "/proc/$child/stat"; then
+            set -- ${stat##*) }
+            start=${20}
+        fi
         # Child identity and parent completion, immediately before normal parent exit.
-        printf '%s\n\n%s\n' "$child" "$$" > "$PASSKEY_TEST_CHILD_PID" || { kill "$child"; wait "$child"; exit 94; }
+        printf '%s\n%s\n%s\n' "$child" "$start" "$$" > "$PASSKEY_TEST_CHILD_PID" || { kill "$child"; wait "$child"; exit 94; }
         exit 0 ;;
     record|'')
         cat >/dev/null
@@ -91,8 +98,16 @@ function Stop-FakeGitHubCliChild {
         catch [ArgumentException] { $cleaned = $true; return } # The specifically tracked process has already exited.
         if ($process.HasExited) { $cleaned = $true; return }
         $start = $process.StartTime.ToUniversalTime()
-        if ($start -lt $EarliestStartUtc.AddSeconds(-1) -or $process.MainModule.FileName -ine $ExpectedExecutablePath -or
-            ($identity.Count -gt 1 -and -not [string]::IsNullOrEmpty($identity[1]) -and $start.Ticks -ne [long]$identity[1])) {
+        $sameStart = $true
+        if ($IsLinux) {
+            $stat = [IO.File]::ReadAllText("/proc/$processId/stat")
+            $fields = $stat.Substring($stat.LastIndexOf(') ') + 2).Split(' ')
+            $sameStart = $identity.Count -gt 1 -and $fields.Count -gt 19 -and
+                $identity[1] -cmatch '\A[0-9]+\z' -and $identity[1] -ceq $fields[19]
+        } elseif ($identity.Count -gt 1 -and -not [string]::IsNullOrEmpty($identity[1])) {
+            $sameStart = $start.Ticks -eq [long]$identity[1]
+        }
+        if ($start -lt $EarliestStartUtc.AddSeconds(-1) -or $process.MainModule.FileName -ine $ExpectedExecutablePath -or -not $sameStart) {
             throw 'Refusing to terminate a process that does not match the synthetic fixture child.'
         }
         $process.Kill($true)
