@@ -53,6 +53,7 @@ meaningful combination for that flow.
 | Hosted Entra ESTSAUTH queue registration | ✅ `Invoke-EntraQueuePasskeyRegistration.ps1` and PowerShell Function | ✅ `submit_entra_queue_passkey_registration.py` and Python Function | N/A | N/A | Route: `/api/entra/passkeys/register/estsauth/queue`; status: `/api/entra/passkeys/register/status/{requestId}`. |
 | Hosted Okta IDX queue registration | N/A | N/A | ✅ `QueueOktaPasskeyRegistrationViaIdxSession` + `ProcessOktaPasskeyRegistrationViaIdxSession` | ✅ `QueueOktaPasskeyRegistrationViaIdxSession` + `ProcessOktaPasskeyRegistrationViaIdxSession` | Route: `/api/okta/passkeys/register/idx/queue`; status: `/api/okta/passkeys/register/status/{requestId}`; use the separate `PASSKEY_OKTA_REGISTRATION_QUEUE_NAME`. |
 | Azure Automation runbook registration/login | ✅ TAP, ESTSAUTH, and login runbooks | N/A (PowerShell host) | N/A | N/A | Rename runbooks to Entra; do not create Python runbooks solely for parity. |
+| Chromium virtual-authenticator portal sign-in | ✅ [`samples/browser`](../samples/browser) | — | — | — | Attaches to a running Chromium and signs a local software passkey into a portal. |
 
 The four local language/provider combinations are now represented. Hosted and
 TAP/ESTSAUTH rows remain Entra-specific rather than incomplete Okta implementations;
