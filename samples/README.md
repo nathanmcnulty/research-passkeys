@@ -11,3 +11,5 @@ Examples that belong here:
 - Azure Automation orchestration
 
 Samples can be opinionated. Templates should stay thinner and more reusable.
+
+- `browser/`: sign a local software passkey into a Microsoft portal with Chromium's virtual authenticator.

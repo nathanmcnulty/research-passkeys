@@ -16,6 +16,7 @@ These are experimental research tools, not production-ready or FIDO-certified au
 | Hosted passkey experiments | [Azure Functions samples](function-app/README.md) |
 | Automation and webhook integrations | [Azure Automation runbooks](azure-automation/function-passkey-runbooks) · [Logic App template](templates/logic-app/passkey-function-http) |
 | Browser and Windows provider research | [Browser extension research](browser-extensions/README.md) · [Windows provider experiments](windows-passkey-provider/README.md) |
+| Chromium portal sign-in with a software passkey | [Browser sample](samples/browser) |
 
 See the [examples matrix](docs/examples-matrix.md) for provider and language coverage. Some directories contain design notes or historical experiments rather than a maintained runnable implementation; their own guides explain the status.
 
