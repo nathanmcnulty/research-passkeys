@@ -23,7 +23,7 @@ class Pilot(unittest.TestCase):
         self.verify("enroll")
 
     def create(self):
-        return self.db.request("worker", "Pilot", str(uuid.uuid4()))
+        return self.db.request("worker", "Entra", str(uuid.uuid4()))
 
     @staticmethod
     def dummy(op, challenge, response):
@@ -36,6 +36,16 @@ class Pilot(unittest.TestCase):
     def verify(self, subject):
         challenge = self.db.confirm("phone", subject, self.dummy)
         return self.db.confirm("phone", subject, self.dummy, challenge)
+
+    def test_pilot_without_key(self):
+        self.db.assign("new", "lab")
+        with self.assertRaises(PermissionError):
+            self.db.request("new", "Entra", str(uuid.uuid4()))
+        rid = self.db.request("new", "Pilot", str(uuid.uuid4()))
+        self.verify(rid + ":approved")
+        self.assertEqual(self.db.get("new", rid)["version"], 0)
+        self.db.assign("new")
+        self.assertEqual(self.db.get("new", rid)["status"], "revoked")
 
     def test_duplicate_and_concurrent(self):
         nonce = str(uuid.uuid4())

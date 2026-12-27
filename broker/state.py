@@ -115,7 +115,13 @@ class Store:
             self.audit(db, "enroll-device" if enroll else "revoke-device", "admin", node)
 
     @staticmethod
-    def account(db, node):
+    def account(db, node, target):
+        # A dry-run decision has no signing or cloud authority.
+        if target == "Pilot":
+            worker = db.execute("SELECT account FROM workers WHERE node=?", (node,)).fetchone()
+            if not worker:
+                raise PermissionError()
+            return worker["account"], 0
         row = db.execute("""SELECT w.account, c.version FROM workers w JOIN catalog c
             ON c.account=w.account WHERE w.node=? AND c.status='active'""", (node,)).fetchone()
         if not row:
@@ -127,7 +133,7 @@ class Store:
             raise ValueError("Unknown display target")
         nonce = str(uuid.UUID(str(nonce)))
         with self.tx() as db:
-            account, version = self.account(db, node)
+            account, version = self.account(db, node, target)
             old = db.execute("SELECT * FROM requests WHERE node=? AND nonce=?", (node, nonce)).fetchone()
             if old:
                 if (old["account"], old["version"], old["target"]) != (account, version, target):
@@ -164,7 +170,7 @@ class Store:
                 "requests": [self.row(db, r[0]) for r in db.execute(
                     "SELECT id FROM requests WHERE status='pending' ORDER BY expires")],
                 "workers": [dict(r) for r in db.execute("""SELECT w.node,w.account,
-                    coalesce(c.status,'unassigned') AS status FROM workers w LEFT JOIN catalog c
+                    coalesce(c.status,'approval-only') AS status FROM workers w LEFT JOIN catalog c
                     ON c.account=w.account AND c.version=(SELECT max(version) FROM catalog WHERE account=w.account)""")],
                 "activity": [dict(r) for r in db.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT 100")],
             }

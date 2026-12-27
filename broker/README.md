@@ -54,3 +54,7 @@ Import `ApprovalClient` from `passkey.kvpp` or import the adjacent
 These adapters leave the existing research authentication libraries untouched.
 They send no target credentials. A status of approved covers just the named
 request. Re-check live status before displaying a decision.
+
+The display target `Pilot` is a dry run for any assigned node, independent of
+key enrollment. It uses version 0 and produces only a local decision. Other
+labels require an active reference, and still provide no cloud authorization.
