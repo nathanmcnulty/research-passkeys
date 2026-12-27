@@ -1,0 +1,9 @@
+# Azure Functions approval adapter
+
+This pilot uses Entra Easy Auth with a single tenant, a requester and a separate reviewer. Its only output is a time-limited lab decision. It never generates a WebAuthn assertion, marks a user present or verified, enrolls a credential, or distributes a session. Target sign-in remains independent.
+
+Deploy only behind enforced Easy Auth with no route exclusions, HTTPS, a restricted network and the exact Azure CLI and app audiences. The Functions trigger uses anonymous **host** authorization because the platform performs authentication first. The app trusts platform-injected headers. Serving it directly would invalidate this trust boundary. Set KVPP_TENANT, KVPP_API_ID, KVPP_REQUESTER, KVPP_REVIEWER, KVPP_TABLES, KVPP_VAULT and AZURE_CLIENT_ID. Use separate host storage. Give the app Table Data Contributor on the kvppflex table and Key Vault Reader for metadata.
+
+Use Python 3.13 in a virtual environment. Install with `python -m pip install -r function/requirements.txt` and run `python -m unittest discover -s tests`. Include the contents of function/ at the package root. The clients under scripts/ require a signed-in Azure CLI with delegated Pilot.Access. A request has a UUID idempotency key, a target and a five-minute lifetime. Retry with the same UUID. The service records decisions and events together with optimistic concurrency. Expiration is computed on read. Reusing a nonce never reopens a request.
+
+The requester can create, inspect and revoke requests. Reviewers can approve, deny or revoke. Both can inspect the inbox and recent events. The browser review page is limited to the reviewer. Identity is account-based. Sharing a user across hosts prevents independent host revocation. Use different identities before fleet onboarding. Approval state has no authority over native cloud commands.
