@@ -88,3 +88,23 @@ class FlexTests(unittest.TestCase):
         self.assertEqual(self.call(self.path+"/decision","human",{"decision":"denied"}),200)
         self.assertEqual(self.call(self.path+"/decision","human",{"decision":"approved"}),409)
         self.table.submit_transaction.assert_called_once()
+
+    def test_requester_cannot_administer_inventory(self):
+        for path in ("catalog","catalog/history"):
+            self.assertEqual(self.call(path),403)
+            self.assertEqual(self.call(path,data={"action":"retire"}),403)
+        self.table.get_entity.assert_not_called()
+        self.table.submit_transaction.assert_not_called()
+
+    def test_missing_assignment(self):
+        with patch.dict(os.environ,KVPP_CATALOG_ACCOUNT=""):
+            self.assertEqual(self.call("catalog","human"),503)
+
+    def test_reviewer_inventory(self):
+        with patch.dict(os.environ,KVPP_TENANT=str(uuid.uuid4()),KVPP_CATALOG_ACCOUNT=str(uuid.uuid4()),
+                        KVPP_VAULT="https://unit-test.vault.azure.net/"), patch.object(api,'identity'), patch.object(api,'KeyClient'):
+            self.table.get_entity.side_effect=api.ResourceNotFoundError()
+            self.assertEqual(self.call("catalog","human",tid=os.environ["KVPP_TENANT"]),200)
+            self.assertEqual(self.call("catalog","human",{"action":"import","token":"invalid"},
+                                       tid=os.environ["KVPP_TENANT"]),400)
+            self.table.submit_transaction.assert_not_called()

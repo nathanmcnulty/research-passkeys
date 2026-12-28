@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import azure.functions as func
+import kvpp_catalog as catalog
 from azure.core import MatchConditions
 from azure.core.exceptions import (ResourceExistsError, ResourceModifiedError,
                                    ResourceNotFoundError, HttpResponseError)
@@ -138,22 +139,46 @@ def dispatch(req):
         if origin and origin != "https://" + os.environ["WEBSITE_HOSTNAME"]:
             raise PermissionError()
         data = req.get_json()
+        # Reject mutation via a cross-site browser form or fetch.
+        if path[0] == "catalog" and req.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
+            raise PermissionError()
         if not isinstance(data, dict):
             raise ValueError()
+    account = os.environ.get("KVPP_CATALOG_ACCOUNT", "")
+    if path[0] == "catalog":
+        if not reviewer:
+            raise PermissionError()
+        if not account or account in (owner, actor):
+            return reply({"error": "unconfigured"}, 503)
+        vault = os.environ["KVPP_VAULT"]
+        with KeyClient(vault, identity()) as client:
+            inventory = catalog.Catalog(table(), os.environ["KVPP_TENANT"], account, vault,
+                                        lambda kid: catalog.key_status(client, vault, kid, now))
+            if path == ["catalog"]:
+                return reply(inventory.mutate(data, actor, now) if post else inventory.inspect())
+            if path == ["catalog", "history"] and not post:
+                return reply({"history": inventory.history()})
+        raise PermissionError()
     if path == ["health"] and not post:
-        next(iter(table().list_entities(results_per_page=1)), None)
+        next(iter(table().query_entities("PartitionKey eq @p", parameters={"p":owner},
+                                         select=["RowKey"], results_per_page=1)), None)
+        readiness = "unconfigured"
+        if account and account not in (owner, os.environ["KVPP_REVIEWER"]):
+            probe = catalog.Catalog(table(), os.environ["KVPP_TENANT"], account, os.environ["KVPP_VAULT"], None)
+            probe.read()
+            readiness = "ready"
         with KeyClient(os.environ["KVPP_VAULT"], identity()) as vault:
             next(iter(vault.list_properties_of_keys()), None)
-        return reply({"table": "ok", "vaultMetadata": "ok", "role": "reviewer" if reviewer else "requester"})
+        return reply({"table": "ok", "catalog": readiness, "vaultMetadata": "ok", "role": "reviewer" if reviewer else "requester"})
     if path == ["inbox"] and not post:
         return inbox(table(), owner, now)
     if path == ["requests"] and post and not reviewer:
         return create(table(), owner, data, now)
-    if path in (["review"], ["review.js"]) and not post and reviewer:
-        script = path[-1].endswith(".js")
-        name = "review.js" if script else "review.html"
-        return func.HttpResponse(Path(__file__).with_name(name).read_bytes(), headers=HEADERS,
-                                 mimetype="text/javascript" if script else "text/html")
+    assets = {"review": ("review.html","text/html"), "review.js": ("review.js","text/javascript"),
+              "review.css": ("review.css","text/css")}
+    if len(path) == 1 and path[0] in assets and not post and reviewer:
+        name, mime = assets[path[0]]
+        return func.HttpResponse(Path(__file__).with_name(name).read_bytes(), headers=HEADERS, mimetype=mime)
     if path[0] == "requests" and len(path) in (2, 3):
         key = "r-" + uuid.UUID(path[1]).hex
         t = table()
@@ -175,6 +200,8 @@ def kvpp(req: func.HttpRequest) -> func.HttpResponse:
         return reply({"error": "denied"}, 403)
     except (TypeError, ValueError, AttributeError):
         return reply({"error": "invalid"}, 400)
+    except (catalog.Conflict, ResourceExistsError):
+        return reply({"error": "conflict"}, 409)
     except ResourceNotFoundError:
         return reply({"error": "missing"}, 404)
     except (ResourceModifiedError, TableTransactionError) as exc:

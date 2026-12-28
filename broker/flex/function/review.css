@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { margin: 0; background: light-dark(#f2f6f8,#0d1620); color: light-dark(#172b39,#def0ff); }
+main { max-width: 38rem; margin: 6vh auto; padding: clamp(1rem,5vw,2.5rem); background: light-dark(white,#172635); border-radius: 1rem; }
+header, dt { font-size: .82rem; font-weight: 650; color: light-dark(#126459,#77dfca); }
+h1 { margin: .8rem 0; font-size: 1.8rem; }
+dl { padding-block: .5rem; border-block: 1px solid light-dark(#cad9e3,#405466); }
+dd { margin: .1rem 0 .75rem; overflow-wrap: anywhere; }
+#actions { display:flex; flex-wrap: wrap; gap:.75rem; }
+button { background: light-dark(#e0eff1,#334a5b); color:inherit; cursor:pointer; border:0; border-radius:.55rem; padding: .8rem 1.35rem; font: inherit; font-weight: 600; }
+button[data-action="approved"] { background:#096453; color:white; }
+button[data-action="denied"], button[data-action="retire"] { background:#922838; color:white; }
