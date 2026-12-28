@@ -54,34 +54,85 @@ function requestView(row) {
   field("Request ID",row.id);
   field("Expires",new Date(row.expires * 1000).toLocaleString());
   field("Status",row.status);
+  if (row.status === "expired") {
+    line.textContent = row.authorization === "approved"
+      ? "This approval has expired."
+      : "This request expired without a decision. Ask for a new request.";
+  } else if (row.status === "pending" || row.status === "approved") {
+    const remaining = row.expires * 1000 - Date.now();
+    if (remaining > 0 && remaining < 2**31) {
+      expiryTimer = setTimeout(() => load(),remaining + 500);
+    }
+  }
   const choices = row.status === "pending" ? [["Approve","approved"],["Deny","denied"]] :
     row.status === "approved" ? [["Revoke","revoked"]] : [];
   for (const [label, decision] of choices) {
     button(label, decision, () => confirmAction(label, decision, {decision}));
   }
 }
+let expiryTimer;
+async function fetchState(url, payload) {
+  // Easy Auth checks browser Origin and Referer on cookie-authenticated writes.
+  // Restrict requests to this origin and omit the review path and ID from Referer.
+  const options = {cache:"no-store",mode:"same-origin",redirect:"error",credentials:"same-origin"};
+  if (payload) Object.assign(options, {
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),
+    referrerPolicy:"strict-origin"
+  });
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const err = new Error();
+    err.status = response.status;
+    err.handled = response.headers.get("X-KVPP-Result") === "handled";
+    throw err;
+  }
+  return response.json();
+}
+function explain(error, saving) {
+  const step = saving ? "Submission" : "Loading";
+  const status = error.status;
+  if (status === 401) return "Your reviewer session expired. Sign in again.";
+  if (status === 403) return step + (error.handled
+    ? " refused by KVPP (HTTP 403). Check the reviewer account and site address."
+    : " refused before KVPP confirmed receipt (HTTP 403). Check the lab network and reviewer sign-in.");
+  if (status === 409) return "This record changed or expired. Refresh to see the current status.";
+  if (status === 404) return "This record was not found. Check the request link.";
+  if (status) return step + " failed (HTTP " + status + "). Refresh to check the current status.";
+  return saving ? "No confirmation received. Refresh to check the decision before trying again."
+    : "Could not load the current status. Check your connection and refresh.";
+}
 async function load(payload) {
+  clearTimeout(expiryTimer);
   actions.replaceChildren();
-  line.textContent = "Checking current state…";
+  line.textContent = payload ? "Saving…" : "Checking current state…";
+  if (!inventory && !/^[a-f0-9]{32}$/.test(id)) {
+    line.textContent = "Incomplete request link. Open the request from the Paseo inbox.";
+    return;
+  }
+  const url = inventory ? "/v1/catalog" : "/v1/requests/" + id;
+  let saved = false;
   try {
-    if (!inventory && !/^[a-f0-9]{32}$/.test(id)) throw Error();
-    const url = inventory ? "/v1/catalog" : "/v1/requests/" + id;
+    let item;
     if (payload) {
-      const update = await fetch(inventory ? url : url + "/decision", {
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
-      });
-      if (!update.ok) throw Error();
+      item = await fetchState(inventory ? url : url + "/decision",payload);
+      if (!inventory && (item.id !== id || item.authorization !== payload.decision)) throw new Error();
+      saved = true;
     }
-    const response = await fetch(url,{cache:"no-store"});
-    if (!response.ok) throw Error();
-    const item = await response.json();
+    // The decision response is the committed receipt. A catalog update needs a fresh key check.
+    if (!payload || inventory) item = await fetchState(url);
     details.replaceChildren();
-    line.textContent = "";
+    line.textContent = saved ? (inventory ? "Catalog update confirmed." : "Decision saved.") : "";
     if (inventory) catalogView(item);
     else requestView(item);
-  } catch {
+  } catch (error) {
     details.replaceChildren();
-    line.textContent = "Unable to confirm current state. Check the reviewer sign-in and reload before trying again.";
+    line.textContent = (saved ? "Update saved. " : "") + explain(error, Boolean(payload && !saved));
+    if (error.status === 401 || error.status === 403) {
+      button("Sign in again","login",() => {
+        const target = inventory ? "/v1/review?view=catalog" : "/v1/review?id=" + id;
+        location.assign("/.auth/login/aad?post_login_redirect_uri=" + encodeURIComponent(target));
+      });
+    }
   }
   button("Refresh", "refresh", () => load());
 }

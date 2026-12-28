@@ -1,6 +1,7 @@
 """ShareMyLabs approvals. Requires Easy Auth on every route, including the reviewer UI."""
 import base64
 import json
+import logging
 import os
 import time
 import uuid
@@ -36,7 +37,8 @@ def table():
 
 
 def reply(data, status=200):
-    return func.HttpResponse(json.dumps(data), status_code=status, mimetype="application/json", headers=HEADERS)
+    return func.HttpResponse(json.dumps(data), status_code=status, mimetype="application/json",
+                             headers={**HEADERS, "X-KVPP-Result": "handled"})
 
 
 def caller(req):
@@ -139,8 +141,8 @@ def dispatch(req):
         if origin and origin != "https://" + os.environ["WEBSITE_HOSTNAME"]:
             raise PermissionError()
         data = req.get_json()
-        # Reject mutation via a cross-site browser form or fetch.
-        if path[0] == "catalog" and req.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
+        # Keep all browser mutations same-origin, including reviewer decisions.
+        if req.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
             raise PermissionError()
         if not isinstance(data, dict):
             raise ValueError()
@@ -197,6 +199,7 @@ def kvpp(req: func.HttpRequest) -> func.HttpResponse:
     try:
         return dispatch(req)
     except (PermissionError, KeyError):
+        logging.warning("KVPP authorization or configuration check failed on %s", req.method)
         return reply({"error": "denied"}, 403)
     except (TypeError, ValueError, AttributeError):
         return reply({"error": "invalid"}, 400)

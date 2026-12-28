@@ -22,12 +22,13 @@ class FlexTests(unittest.TestCase):
         self.addCleanup(ctx.stop)
         self.path = 'requests/'+self.item["RowKey"][2:]
 
-    def call(self, path, oid='worker', data=None, **overrides):
+    def call(self, path, oid='worker', data=None, browser_headers=None, **overrides):
         claims = dict(tid="tenant",oid=oid,azp=api.CLI,scp="Pilot.Access")
         claims.update(overrides)
         principal = {"auth_typ":"aad","claims":[{"typ":k,"val":v} for k,v in claims.items()]}
         headers = {"Content-Type":"application/json","X-MS-CLIENT-PRINCIPAL-ID":oid,
                    "X-MS-CLIENT-PRINCIPAL":base64.b64encode(json.dumps(principal).encode()).decode()}
+        headers.update(browser_headers or {})
         req=HttpRequest("POST" if data is not None else "GET","https://pilot.azurewebsites.net/v1/"+path,
                         headers=headers,route_params={'path':path},body=json.dumps(data).encode())
         return api.kvpp(req).status_code
@@ -108,3 +109,17 @@ class FlexTests(unittest.TestCase):
             self.assertEqual(self.call("catalog","human",{"action":"import","token":"invalid"},
                                        tid=os.environ["KVPP_TENANT"]),400)
             self.table.submit_transaction.assert_not_called()
+
+    def test_browser_decision_origin(self):
+        url = self.path + "/decision"
+        origin = "https://pilot.azurewebsites.net"
+        request = {"decision": "approved"}
+        for headers in ({"Origin":"https://wrong.invalid"}, {"Sec-Fetch-Site":"cross-site"}):
+            self.assertEqual(self.call(url, "human", request, browser_headers=headers), 403)
+        self.table.submit_transaction.assert_not_called()
+        headers = {"Origin":origin, "Referer":origin+"/", "Sec-Fetch-Site":"same-origin"}
+        self.assertEqual(self.call(url, "human", request, browser_headers=headers), 200)
+        self.table.submit_transaction.assert_called_once()
+
+    def test_result_marker(self):
+        self.assertEqual(api.reply({},403).headers["X-KVPP-Result"], "handled")

@@ -19,3 +19,9 @@ The lifecycle inventory is a limited projection of the existing v2 model. Its in
 Each update submits a conditional head write, a new history row and any reservations in one tenant-partition Table transaction. Reload after conflicts before deciding again. History is append-only at the application layer. Storage administrators can change it. The counter is a read-only observation. Only an authenticator can own the live signature counter. No catalog change modifies a vault key, issues a signature, signs a user in or revokes a method in Entra.
 
 For the optional storage integration test set KVPP_AZURITE_TABLE to an absolute path to a trusted azurite-table executable. The suite starts a disposable loopback-only emulator and uses isolated synthetic data. It never accepts an external storage URL.
+
+## Browser review checks
+
+With playwright-core 1.66.1 available in a local test checkout, run `CHROMIUM_PATH=/usr/bin/chromium node tests/review-browser.mjs`. The test intercepts requests for a local fixture, applies the page referrer policy and checks desktop and phone widths. Keep this test out of the deployed package.
+
+The HTML defaults to no referrer. Reviewer writes use same-origin fetch with redirects disabled and an origin-only referrer for [App Service request forgery protection](https://learn.microsoft.com/en-us/azure/app-service/overview-authentication-authorization#mitigation-of-cross-site-request-forgery). A matching decision response confirms the committed state. On a lost response refresh the request before deciding again. An expired request must be replaced with a fresh request.
