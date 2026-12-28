@@ -8,7 +8,7 @@ from azure.data.tables import TableEntity
 
 class FlexTests(unittest.TestCase):
     def setUp(self):
-        context = patch.dict(os.environ, KVPP_REQUESTER='worker', KVPP_REVIEWER='human',
+        context = patch.dict(os.environ, KVPP_LXC_USER='', KVPP_WINDOWS_USER='', KVPP_REQUESTER='worker', KVPP_REVIEWER='human',
             KVPP_TENANT='tenant', KVPP_API_ID='app', WEBSITE_HOSTNAME='pilot.azurewebsites.net')
         context.start()
         self.addCleanup(context.stop)
@@ -31,7 +31,8 @@ class FlexTests(unittest.TestCase):
         headers.update(browser_headers or {})
         req=HttpRequest("POST" if data is not None else "GET","https://pilot.azurewebsites.net/v1/"+path,
                         headers=headers,route_params={'path':path},body=json.dumps(data).encode())
-        return api.kvpp(req).status_code
+        self.response = api.kvpp(req)
+        return self.response.status_code
 
     def test_scope(self):
         for kw in (dict(oid='stranger'),dict(tid='other'),dict(azp='other'),dict(scp='wrong')):
@@ -123,3 +124,32 @@ class FlexTests(unittest.TestCase):
 
     def test_result_marker(self):
         self.assertEqual(api.reply({},403).headers["X-KVPP-Result"], "handled")
+
+    def test_invalid_worker_assignments_fail_closed(self):
+        oid = str(uuid.uuid4())
+        for config in (dict(KVPP_WINDOWS_USER=oid),dict(KVPP_REVIEWER=oid),
+                       dict(KVPP_REQUESTER=oid),dict(KVPP_CATALOG_ACCOUNT=oid),
+                       dict(KVPP_WINDOWS_USER="invalid"),dict(KVPP_WINDOWS_USER=str(uuid.UUID(int=0)))):
+            with self.subTest(config=config), patch.dict(os.environ, KVPP_LXC_USER=oid, **config):
+                self.assertEqual(self.call("inbox"),403)
+        self.table.query_entities.assert_not_called()
+
+    def test_worker_scope_and_source(self):
+        a, b = str(uuid.uuid4()), str(uuid.uuid4())
+        with patch.dict(os.environ, KVPP_LXC_USER=a, KVPP_WINDOWS_USER=b):
+            self.table.get_entity.side_effect = api.ResourceNotFoundError()
+            data = dict(nonce=str(uuid.uuid4()), target="Pilot")
+            for path in ("inbox", "catalog", "review", "workers/"+b):
+                self.assertEqual(self.call(path,a),403)
+            self.assertEqual(self.call("requests",a,data,scp="wrong"),403)
+            self.assertEqual(self.call("requests",a,data,tid="other"),403)
+            self.assertEqual(self.call("requests",a,data,azp="other"),403)
+            self.assertEqual(self.call("requests",a,dict(data,node="paseo-windows")),400)
+            self.assertEqual(self.call("requests","worker",data),403)
+            self.assertEqual(self.call("workers/"+a+"/revoke","human",{"confirm":b}),400)
+            self.table.submit_transaction.assert_not_called()
+            self.assertEqual(self.call("requests",a,data),200)
+            result=json.loads(self.response.get_body())
+            self.assertEqual((result["node"],result["account"]),("paseo-lxc",a))
+            self.assertFalse(result["presence"] or result["verified"])
+            self.assertEqual(self.table.submit_transaction.call_args.args[0][-1][1]["actor"],a)

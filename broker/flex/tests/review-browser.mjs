@@ -12,6 +12,7 @@ try {
     const context = await browser.newContext({viewport:{width,height:844}});
     const page = await context.newPage();
     const req = {account,target:"Pilot",id,status:"pending",authorization:"none",expires:Math.floor(Date.now()/1000)+300};
+    const worker = {account,node:"paseo-lxc",status:"enabled"};
     const cat = {account,recordId:id,revision:1,status:"active",keyStatus:"available",observedSignCount:0};
     let reject = 0, handled = false, reads = 0;
     const posts = [];
@@ -27,9 +28,12 @@ try {
         posts.push(request.headers());
         if (reject) return route.fulfill({status:reject,headers:handled?{"X-KVPP-Result":"handled"}:{},body:""});
         if (path==="decision") req.authorization = req.status = request.postDataJSON().decision;
-        else {cat.status="disabled"; cat.revision++;}
+        else if (path==="revoke") {
+          assert.deepEqual(request.postDataJSON(),{confirm: account});
+          worker.status="revoked";
+        } else {cat.status="disabled"; cat.revision++;}
       } else reads++;
-      return route.fulfill({json:path==="catalog"?cat:req});
+      return route.fulfill({json:path==="catalog"?cat:path===account||path==="revoke"?worker:req});
     });
     page.setDefaultTimeout(4000);
     const click=name=>page.getByRole("button",{name,exact:true}).click();
@@ -54,12 +58,21 @@ try {
     assert.equal(await page.getByRole("button",{name:"Approve"}).count(),0);
     await page.goto(origin+"/v1/review?view=catalog");
     await click("Suspend"); await click("Confirm suspend"); await match("disabled");
+    await page.goto(origin+"/v1/review?view=worker&account="+account);
+    await match("paseo-lxc");
+    const count=posts.length;
+    await click("Revoke access"); await click("Cancel"); await match("enabled");
+    assert.equal(posts.length,count);
+    await click("Revoke access"); await click("Confirm revoke access"); await match("Worker access revoked.");
+    assert.equal(posts.length,count+1);
+    assert.equal(await page.getByRole("button",{name:"Revoke access"}).count(),0);
+    await click("Refresh"); await match("revoked");
     for (const headers of posts) {
       assert.equal(headers.origin,origin);
       assert.equal(headers.referer,origin+"/");
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    console.log(width, "review headers, confirmation, receipt, revocation, expiry, errors and catalog passed");
+    console.log(width, "review headers, confirmation, receipt, revocation, expiry, errors, catalog and worker revocation passed");
     await context.close();
   }
 } finally { await browser.close(); }

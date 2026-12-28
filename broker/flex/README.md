@@ -6,7 +6,7 @@ Deploy only behind enforced Easy Auth with no route exclusions, HTTPS, a restric
 
 Use Python 3.13 in a virtual environment. Install with `python -m pip install -r function/requirements.txt` and run `python -m unittest discover -s tests`. Include the contents of function/ at the package root. The clients under scripts/ require a signed-in Azure CLI with delegated Pilot.Access. A request has a UUID idempotency key, a target and a five-minute lifetime. Retry with the same UUID. The service records decisions and events together with optimistic concurrency. Expiration is computed on read. Reusing a nonce never reopens a request.
 
-The requester can create, inspect and revoke requests. Reviewers can approve, deny or revoke. Both can inspect the inbox and recent events. The browser review page is limited to the reviewer. Identity is account-based. Sharing a user across hosts prevents independent host revocation. Use different identities before fleet onboarding. Approval state has no authority over native cloud commands.
+The requester can create, inspect and revoke requests. Reviewers can approve, deny or revoke. Both can inspect the inbox and recent events in single-user mode. The browser review page is limited to the reviewer. Identity is account-based. Sharing a user across hosts prevents independent host revocation. Use different identities before fleet onboarding. Approval state has no authority over native cloud commands.
 
 ## Reviewer catalog
 
@@ -25,3 +25,13 @@ For the optional storage integration test set KVPP_AZURITE_TABLE to an absolute 
 With playwright-core 1.66.1 available in a local test checkout, run `CHROMIUM_PATH=/usr/bin/chromium node tests/review-browser.mjs`. The test intercepts requests for a local fixture, applies the page referrer policy and checks desktop and phone widths. Keep this test out of the deployed package.
 
 The HTML defaults to no referrer. Reviewer writes use same-origin fetch with redirects disabled and an origin-only referrer for [App Service request forgery protection](https://learn.microsoft.com/en-us/azure/app-service/overview-authentication-authorization#mitigation-of-cross-site-request-forgery). A matching decision response confirms the committed state. On a lost response refresh the request before deciding again. An expired request must be replaced with a fresh request.
+
+## Dedicated worker accounts
+
+The default deployment preserves the single delegated requester. Optionally set KVPP_LXC_USER and KVPP_WINDOWS_USER to separate, canonical Entra user object IDs for paseo-lxc and paseo-windows. Add only the configured IDs to the existing Easy Auth principal list. Keep the same tenant, CLI client, delegated scope, audience and network restrictions. The deployment assigns the labels. A delegated sign-in proves account identity only. Using that account from another machine carries the same authority.
+
+With either assignment present the original requester serves as the director and loses request creation. Each assigned user can read health and submit, read and cancel its own requests. Only the director and reviewer can see the aggregate inbox. The worker ID in the response is the assigned user. The approval still grants no access to the target. An empty configuration restores single-user mode, so revoke assigned users before removing either ID. Do not move the director partition without preserving its revocation records.
+
+A reviewer can inspect GET /v1/workers/{oid}. POST /v1/workers/{oid}/revoke requires a JSON object with the sole field confirm equal to that object ID. The browser view at /v1/review?view=worker&account={oid} requires explicit confirmation. Upon success the record stores reviewer and time. A replacement needs a new user ID. Existing pending and approved requests become ineffective. Historical authorization stays visible separately from current status. Revocation cannot close cloud sessions or change provider credentials.
+
+Each dedicated submission or decision writes the worker row with an ETag check in the same [Table transaction](https://learn.microsoft.com/en-us/rest/api/storageservices/performing-entity-group-transactions) as the request and event. A first use conditionally creates the row. A conflicting operation may return 409. Re-read state before retrying and keep the same request nonce. A failed revocation must be retried if the reviewer still sees an enabled record. Protect storage and the deployment operator from worker administration. The checks assume a trusted Easy Auth front end and administration plane.

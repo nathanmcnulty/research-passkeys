@@ -1,10 +1,11 @@
+import json
 import os
 import sys
 import uuid
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from datetime import datetime, timezone
 from azure.core.exceptions import ResourceNotFoundError
 from azure.data.tables import TableEntity
@@ -123,14 +124,13 @@ class CatalogTests(unittest.TestCase):
 class AzuriteTests(unittest.TestCase):
     def test_atomic_lifecycle(self):
         import base64
-        import concurrent.futures
         import secrets
         import socket
         import subprocess
         import tempfile
         import time
         from azure.core.credentials import AzureNamedKeyCredential
-        from azure.data.tables import TableClient, TableTransactionError
+        from azure.data.tables import TableClient
 
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0))
@@ -155,34 +155,102 @@ class AzuriteTests(unittest.TestCase):
                 with TableClient(f"http://127.0.0.1:{port}/localtest", "kvppfixture",
                                  credential=AzureNamedKeyCredential("localtest",secret)) as table:
                     table.create_table()
-                    tenant, user, actor = uid(), uid(), uid()
-                    model = catalog.Catalog(table, tenant, user, VAULT, lambda _: "available")
-                    def submit(action, revision, **kwargs):
-                        return model.mutate(dict(account=user,action=action,revision=revision,**kwargs), actor, NOW)
-                    original=dict(recordId=uid(),keyId=KEY,observedSignCount=0xffffffff)
-                    submit("import",0,**original)
-                    def compete(action):
-                        try:
-                            submit(action, 1)
-                            return True
-                        except (catalog.Conflict, TableTransactionError):
-                            return False
-                    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                        self.assertEqual(sum(pool.map(compete,["suspend","suspend"])),1)
-                    self.assertEqual(model.inspect()["status"],"disabled")
-                    with self.assertRaises(TableTransactionError):
-                        submit("replace",2,**dict(original,recordId=uid()))
-                    self.assertEqual(model.inspect()["revision"],2)
-                    submit("resume",2)
-                    submit("replace",3,recordId=uid(),keyId=KEY.replace("a"*32,"b"*32),observedSignCount=0)
-                    submit("retire",4)
-                    restored=catalog.Catalog(table,tenant,user,VAULT,lambda _: "available")
-                    self.assertEqual(restored.inspect()["status"],"deleted")
-                    self.assertEqual([r["revision"] for r in restored.history()],[1,2,3,4,5])
-                    self.assertEqual(restored.history()[0]["observedSignCount"],0xffffffff)
-                    with self.assertRaises(TableTransactionError):
-                        submit("import",5,**original)
-                    self.assertEqual(len(restored.history()),5)
+                    self.catalog_lifecycle(table)
+                    self.worker_lifecycle(table)
             finally:
                 proc.terminate()
                 proc.wait(timeout=10)
+
+    def catalog_lifecycle(self, table):
+        import concurrent.futures
+        from azure.data.tables import TableTransactionError
+        tenant, user, actor = uid(), uid(), uid()
+        model = catalog.Catalog(table, tenant, user, VAULT, lambda _: "available")
+        def submit(action, revision, **kwargs):
+            return model.mutate(dict(account=user,action=action,revision=revision,**kwargs), actor, NOW)
+        original=dict(recordId=uid(),keyId=KEY,observedSignCount=0xffffffff)
+        submit("import",0,**original)
+        def compete(action):
+            try:
+                submit(action, 1)
+                return True
+            except (catalog.Conflict, TableTransactionError):
+                return False
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(compete,["suspend","suspend"])),1)
+        self.assertEqual(model.inspect()["status"],"disabled")
+        with self.assertRaises(TableTransactionError):
+            submit("replace",2,**dict(original,recordId=uid()))
+        self.assertEqual(model.inspect()["revision"],2)
+        submit("resume",2)
+        submit("replace",3,recordId=uid(),keyId=KEY.replace("a"*32,"b"*32),observedSignCount=0)
+        submit("retire",4)
+        restored=catalog.Catalog(table,tenant,user,VAULT,lambda _: "available")
+        self.assertEqual(restored.inspect()["status"],"deleted")
+        self.assertEqual([r["revision"] for r in restored.history()],[1,2,3,4,5])
+        self.assertEqual(restored.history()[0]["observedSignCount"],0xffffffff)
+        with self.assertRaises(TableTransactionError):
+            submit("import",5,**original)
+        self.assertEqual(len(restored.history()),5)
+
+    def worker_lifecycle(self, table):
+        import function_app as api
+        from test_flex import FlexTests
+        from azure.data.tables import TableTransactionError
+        owner, reviewer, a, b = uid(), uid(), uid(), uid()
+        client = FlexTests()
+        def call(code, path, actor, payload=None):
+            self.assertEqual(client.call(path,actor,payload),code, path)
+            return json.loads(client.response.get_body())
+
+        with patch.dict(os.environ, KVPP_REQUESTER=owner, KVPP_REVIEWER=reviewer,
+                        KVPP_LXC_USER=a, KVPP_WINDOWS_USER=b, KVPP_API_ID="app",
+                        KVPP_TENANT="tenant"), patch.object(api,"table",return_value=table):
+            one = dict(target="Pilot",nonce=uid())
+            first = call(200,"requests",a,one)
+            self.assertEqual(call(200,"requests",a,one),first)
+            call(409,"requests",b,one)
+            path = "requests/"+first["id"]
+            call(403,path,b)
+            call(403,path+"/cancel",b,{})
+            call(403,path+"/decision",a,{"decision":"approved"})
+            call(200,path+"/decision",reviewer,{"decision":"approved"})
+            pending = call(200,"requests",a,dict(one,nonce=uid()))
+            other = call(200,"requests",b,dict(one,nonce=uid()))
+            self.assertEqual(other["node"],"paseo-windows")
+            self.assertEqual(len(call(200,"inbox",owner)["requests"]),2)
+            route = "workers/"+a
+            call(403,route+"/revoke",owner,{"confirm":a})
+            call(403,route+"/revoke",a,{"confirm":a})
+            stale = api.worker_write(table,owner,a,"paseo-lxc")
+            receipt = call(200,route+"/revoke",reviewer,{"confirm":a})
+            self.assertEqual(receipt["revokedBy"],reviewer)
+            self.assertEqual(call(200,route,reviewer)["status"],"revoked")
+            with self.assertRaises(TableTransactionError):
+                table.submit_transaction([stale])
+            call(403,path,a)
+            call(403,"requests",a,one)
+            call(403,"requests",a,dict(one,nonce=uid()))
+            call(403,"health",a)
+            call(403,route+"/revoke",reviewer,{"confirm":a})
+            call(409,"requests/"+pending["id"]+"/decision",reviewer,{"decision":"approved"})
+            result=call(200,path,reviewer)
+            self.assertEqual((result["status"],result["authorization"]),("revoked","approved"))
+            state=call(200,"inbox",owner)
+            self.assertEqual([r["id"] for r in state["requests"]],[other["id"]])
+            self.assertEqual(len([e for e in state["activity"] if e["subject"]==first["id"]]),2)
+            call(200,"requests/"+other["id"]+"/cancel",b,{})
+            call(200,"requests",b,dict(one,nonce=uid()))
+            with patch.dict(os.environ,KVPP_LXC_USER=uid()):
+                call(403,"requests",a,one)
+                call(200,"requests",os.environ["KVPP_LXC_USER"],dict(one,nonce=uid()))
+            call(403,"requests",a,one)
+
+            # Revocation before first submission also wins over a concurrent stale create.
+            c = uid()
+            with patch.dict(os.environ, KVPP_LXC_USER=c):
+                unused = api.worker_write(table,owner,c,"paseo-lxc")
+                call(200,"workers/"+c+"/revoke",reviewer,{"confirm":c})
+                with self.assertRaises(TableTransactionError):
+                    table.submit_transaction([unused])
+                call(403,"requests",c,dict(one,nonce=uid()))
