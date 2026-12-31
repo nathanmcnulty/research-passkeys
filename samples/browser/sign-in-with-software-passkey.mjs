@@ -161,10 +161,16 @@ async function signIn(page, username, url) {
   while (Date.now() < deadline) {
     const urlNow = page.url();
     const text = await bodyText(page);
-    const host = new URL(urlNow).host;
-    if (!loginHost(host) && host === targetHost) {
+    const parsedNow = new URL(urlNow);
+    const host = parsedNow.host;
+    const stillSigningIn = loginHost(host) || /^\/auth\/login/.test(parsedNow.pathname);
+    // A portal may redirect to a sibling host (admin.microsoft.com -> admin.cloud.microsoft),
+    // so accept any non-login host once the app shell has been stable for a moment.
+    if (host && !stillSigningIn && (host === targetHost || text.length > 200)) {
       if (!shellSeen) shellSeen = Date.now();
-      if (Date.now() - shellSeen > 3000) return { signedIn: true, url: safeUrl(urlNow), actions };
+      if (host !== targetHost || Date.now() - shellSeen > 3000) {
+        return { signedIn: true, url: safeUrl(urlNow), actions, redirectedTo: host === targetHost ? undefined : host };
+      }
     }
     const email = page.getByRole('textbox', { name: /email, phone/i }).or(page.locator('input[name="loginfmt"]')).first();
     if (!submitted && await email.isVisible().catch(() => false)) {
