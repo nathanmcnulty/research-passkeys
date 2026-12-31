@@ -16,7 +16,20 @@ node sign-in-with-software-passkey.mjs \
   --cdp ws://127.0.0.1:9222/devtools/browser/<id>
 ```
 
-`--devtools-active-port` accepts the `DevToolsActivePort` file Chromium writes when it is started with `--remote-debugging-port=0`. Defender uses the same command with `--url https://security.microsoft.com`.
+`--devtools-active-port` accepts the `DevToolsActivePort` file Chromium writes when it is started with `--remote-debugging-port=0`. On the Paseo hosts that file is `~/.local/share/paseo-browser/profile/DevToolsActivePort`, written by `paseo-browser.service`; start it with `systemctl --user start paseo-browser.service` if the file is absent.
+
+```bash
+node sign-in-with-software-passkey.mjs \
+  --key ~/.passkeys/<account>.browser.json \
+  --url https://security.microsoft.com \
+  --devtools-active-port ~/.local/share/paseo-browser/profile/DevToolsActivePort
+```
+
+The same invocation works for any portal that redirects through `login.microsoft.com`: `https://entra.microsoft.com`, `https://admin.microsoft.com`, `https://security.microsoft.com`, `https://purview.microsoft.com`. Change only `--url`.
+
+## For agents
+
+Use this sample when a task needs an authenticated Microsoft portal session and no human is available to approve a device code or a push. It is the approved path: the credential is an enrolled passkey, so the sign-in is a normal WebAuthn assertion, not an MFA bypass. Read `--key` and `--url` from the task or from the local passkey directory, never invent them, and keep credential and counter files out of output.
 
 The credential JSON uses the login credential contract: `credentialId`, `userHandle`, `privateKey` (PKCS#8 PEM), a relying party (`relyingParty` or `rpId`), and an account name (`username`, `userName`, or `userPrincipalName`). The script reads the account name from the file. It prints that name, the relying party, and the final origin and path. It does not print the private key, cookies, or query strings.
 
