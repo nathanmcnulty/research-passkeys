@@ -145,6 +145,17 @@ Describe 'Software attestation and provider lifecycle' {
             [Convert]::ToHexString($data[87..($data.Length-1)]) | Should -BeExactly ('A401030339010020590200' + [Convert]::ToHexString($public.Modulus) + '2143010001')
         } finally { Clear-SoftwarePasskeyKey $provider }
     }
+    It 'clears only the omitted flags <Cleared>' -ForEach @(
+        @{ Omit=@{}; Cleared=0x00 }
+        @{ Omit=@{OmitUserPresence=$true}; Cleared=0x01 }
+        @{ Omit=@{OmitUserVerification=$true}; Cleared=0x04 }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Cleared=0x05 }
+    ) {
+        $null = New-EntraSoftwareAttestation -Provider $script:Key -Challenge AQID @Omit
+        $script:EncodedAttestation.authData[32] | Should -Be (0x5D - $Cleared)
+        $null = New-EntraSoftwareAttestation -Provider $script:Key -Challenge synthetic -Format Packed @Omit
+        $script:EncodedAttestation.authData[32] | Should -Be (0x45 - $Cleared)
+    }
     It 'disposes the key and clears the export representation' {
         $provider = New-SoftwarePasskeyKey
         Clear-SoftwarePasskeyKey $provider

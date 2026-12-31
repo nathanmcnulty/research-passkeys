@@ -82,6 +82,20 @@ Describe 'Stored credential signing' {
         $result | ConvertTo-Json | Should -Not -Match 'SYNTHETIC'
         Should -Invoke Invoke-WebRequest -Exactly -Times 3
     }
+    It 'clears only the omitted flags <Cleared>' -ForEach @(
+        @{ Omit=@{}; Cleared=0x00 }
+        @{ Omit=@{OmitUserPresence=$true}; Cleared=0x01 }
+        @{ Omit=@{OmitUserVerification=$true}; Cleared=0x04 }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Cleared=0x05 }
+    ) {
+        $record.Remove('keyVault')
+        $record.privateKey = $ec.ExportPkcs8PrivateKeyPem()
+        $record | ConvertTo-Json | Set-Content $file
+        $ctx = Resolve-EntraLoginContext ($parameters + $Omit)
+        $ctx.InitialState = @{ sFidoChallenge='offline' }
+        New-EntraPasskeyAssertion $ctx
+        (ConvertFrom-Base64Url $ctx.Assertion.authenticatorData)[32] | Should -Be (0x05 - $Cleared)
+    }
     It 'accepts only RSA signature sizes from Key Vault' {
         foreach ($size in 64,255,256,384,385,512) {
             Mock Invoke-RestMethod { @{ value = ConvertTo-Base64Url ([byte[]]::new($size)) } }

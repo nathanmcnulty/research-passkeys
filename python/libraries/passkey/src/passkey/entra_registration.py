@@ -26,6 +26,7 @@ from .common import (
     RP_ID,
     VERIFY_FEATURE_FLAGS,
     add_browser_headers,
+    authenticator_flags,
     b64url_encode,
     build_display_name,
     build_form_body,
@@ -66,7 +67,7 @@ def _require_allowed_service_url(value: object, *, allowed_origins: set[str], fi
         return None
     candidate = str(value).strip()
     parsed = urlparse(candidate)
-    origin = f"{parsed.scheme}://{parsed.netloc}".lower()
+    origin = f"{parsed.scheme}://{parsed.netloc}".lower().removesuffix(":443")
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or origin not in allowed_origins:
         raise PasskeySecurityError(f"Refusing untrusted {field_name} URL: {candidate}")
     return candidate
@@ -103,6 +104,8 @@ def register_passkey_via_tap(
     key_vault_key_name: str | None = None,
     user_agent: str | None = None,
     redirect_uri: str | None = None,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> dict[str, Any]:
     if not user_principal_name:
         raise PasskeyValidationError("Missing required field 'userPrincipalName' or 'email'.")
@@ -141,6 +144,8 @@ def register_passkey_via_tap(
         display_name=display_name,
         key_vault_key_name=key_vault_key_name,
         redirect_uri=effective_redirect_uri,
+        user_present=user_present,
+        user_verified=user_verified,
     )
 
 
@@ -153,6 +158,8 @@ def register_passkey_via_ests_auth(
     key_vault_key_name: str | None = None,
     user_agent: str | None = None,
     redirect_uri: str | None = None,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> dict[str, Any]:
     if not requested_user_principal_name:
         raise PasskeyValidationError("Missing required field 'userPrincipalName' or 'email'.")
@@ -198,6 +205,8 @@ def register_passkey_via_ests_auth(
         display_name=display_name,
         key_vault_key_name=key_vault_key_name,
         redirect_uri=effective_redirect_uri,
+        user_present=user_present,
+        user_verified=user_verified,
     )
 
 
@@ -212,6 +221,8 @@ def _complete_registration(
     display_name: str,
     key_vault_key_name: str | None,
     redirect_uri: str,
+    user_present: bool,
+    user_verified: bool,
 ) -> dict[str, Any]:
     key_name = key_vault_key_name or build_key_name(user_principal_name)
     effective_display_name = display_name.strip() if isinstance(display_name, str) else ""
@@ -262,6 +273,8 @@ def _complete_registration(
         public_key=key_material,
         server_challenge=creation_request.server_challenge,
         user_handle=creation_request.user_id,
+        user_present=user_present,
+        user_verified=user_verified,
     )
     correlation_id = str(uuid.uuid4())
     _register_server_challenge(
@@ -406,6 +419,8 @@ def _build_attestation(
     public_key: KeyVaultKeyMaterial,
     server_challenge: str,
     user_handle: str,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> AttestationPayload:
     credential_id = secrets.token_bytes(32)
     credential_id_b64url = b64url_encode(credential_id)
@@ -425,7 +440,7 @@ def _build_attestation(
     rp_id_hash.update(RP_ID.encode("utf-8"))
     auth_data = (
         rp_id_hash.finalize()
-        + bytes([0x40])
+        + authenticator_flags(user_present=user_present, user_verified=user_verified, attested=True)
         + b"\x00\x00\x00\x00"
         + b"\x00" * 16
         + len(credential_id).to_bytes(2, "big")

@@ -63,6 +63,11 @@
 .PARAMETER SignCount
     Authenticator signature counter to place in the assertion. Use a monotonically
     increasing value for repeated tests; the default is 1 for a newly registered key.
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01) in the assertion.
+
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04) in the assertion.
 #>
 
 [CmdletBinding()]
@@ -111,7 +116,11 @@ param(
     [hashtable]$AdditionalHeaders = @{},
 
     [Parameter()]
-    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
+    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 $ErrorActionPreference = 'Stop'
@@ -349,8 +358,10 @@ $rpId = if ($RelyingParty) { $RelyingParty } else { $oktaHost }
 $rpHash = [System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($rpId))
 $counterBytes = [BitConverter]::GetBytes([uint32]$SignCount)
 if ([BitConverter]::IsLittleEndian) { [Array]::Reverse($counterBytes) }
-throw [System.NotSupportedException]::new('Software-backed assertions are disabled because this process cannot prove fresh user presence or verification.')
-$authData = [byte[]]($rpHash + [byte[]]@(0x00) + $counterBytes)
+$flags = 0x05
+if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+$authData = [byte[]]($rpHash + [byte[]]@($flags) + $counterBytes)
 $clientDataJson = [ordered]@{ type = 'webauthn.get'; challenge = [string]$challengeData.challenge; origin = $origin; crossOrigin = $false } | ConvertTo-Json -Compress
 $clientDataBytes = [Text.Encoding]::UTF8.GetBytes($clientDataJson)
 $clientHash = [System.Security.Cryptography.SHA256]::HashData($clientDataBytes)

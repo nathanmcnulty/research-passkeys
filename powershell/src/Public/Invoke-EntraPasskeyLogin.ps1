@@ -7,6 +7,10 @@ function Invoke-EntraPasskeyLogin {
     are synthetic; no authenticator user presence, verification or hardware assurance is
     provided. Tenant policy may reject this flow. No consent is approved.
     Cookie/session data is returned only by explicit request. This command sets no globals.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param (
@@ -71,7 +75,11 @@ function Invoke-EntraPasskeyLogin {
         [switch]$IncludeAuthenticationCookie,
 
         [Parameter(Mandatory = $false)]
-        [switch]$IncludeAuthenticationSession
+        [switch]$IncludeAuthenticationSession,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $parameters=@{}+$PSBoundParameters

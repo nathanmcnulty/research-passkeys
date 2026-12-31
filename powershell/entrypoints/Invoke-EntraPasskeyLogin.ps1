@@ -11,6 +11,10 @@ Named CredentialId/CredentialIdentifier and UserName/UserPrincipalName are suppo
 Use -PassThru for result metadata; -IncludeAuthenticationCookie to return the bearer cookie.
 -PersistSessionToGlobalScope explicitly saves ESTSCookie, ESTSCookieName, ESTSAUTH and webSession.
 KeyFilePath supports local PEM or a keyVault reference; registered KV versions are preserved.
+.PARAMETER OmitUserPresence
+Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+.PARAMETER OmitUserVerification
+Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
 .EXAMPLE
 ./Invoke-EntraPasskeyLogin.ps1 -KeyFilePath ./passkey.json -PassThru
 #>
@@ -77,7 +81,11 @@ param (
     [switch]$IncludeAuthenticationCookie,
 
     [Parameter(Mandatory = $false)]
-    [switch]$PersistSessionToGlobalScope
+    [switch]$PersistSessionToGlobalScope,
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 # Invoke public command

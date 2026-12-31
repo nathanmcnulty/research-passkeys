@@ -870,6 +870,7 @@ function Resolve-EntraLoginContext {
         UserPrincipalName=$user;UserHandle=$handle;CredentialId=$id;RpId=$rp;Origin=$origin
         AuthUrl=$builder.Uri.AbsoluteUri;ConfirmApplication=$ConfirmApplication;ExpectedClientId=$ExpectedClientId
         KeyVaultInfo=$kvInfo;KeyVaultToken=$token;PrivateKeyPem=$privatePem
+        OmitUserPresence=[bool]$inputValues.OmitUserPresence;OmitUserVerification=[bool]$inputValues.OmitUserVerification
         SignatureAlgorithm=$keyData.signatureAlgorithm ?? 'ES256';RedirectUri=$query.Get('redirect_uri')
         SignCount=[uint32]($keyData.signCount ?? $keyData.counter ?? 0);Session=$session;Proxy=$inputValues.Proxy
     }
@@ -891,7 +892,10 @@ function New-EntraPasskeyAssertion {
     param([Parameter(Mandatory)][hashtable]$Context)
     # Legacy software compatibility: these UP/UV bits are synthesized claims.
     # Local/KV signing does not establish fresh authenticator-bound user presence or verification.
-    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags 0x05
+    $flags=0x05
+    if ($Context.OmitUserPresence) { $flags=$flags -band -bnot 0x01 }
+    if ($Context.OmitUserVerification) { $flags=$flags -band -bnot 0x04 }
+    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags $flags
     $challenge=ConvertTo-Base64Url ([System.Text.Encoding]::ASCII.GetBytes($Context.InitialState.sFidoChallenge))
     $args=@{Challenge=$challenge;Origin=$Context.Origin;AuthDataBytes=$authData;SignatureAlgorithm=$Context.SignatureAlgorithm ?? 'ES256'}
     if ($Context.KeyVaultInfo) { $args.KeyVaultInfo=$Context.KeyVaultInfo;$args.KeyVaultToken=$Context.KeyVaultToken }
@@ -1031,6 +1035,10 @@ function Invoke-EntraPasskeyLogin {
     are synthetic; no authenticator user presence, verification or hardware assurance is
     provided. Tenant policy may reject this flow. No consent is approved.
     Cookie/session data is returned only by explicit request. This command sets no globals.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param (
@@ -1095,7 +1103,11 @@ function Invoke-EntraPasskeyLogin {
         [switch]$IncludeAuthenticationCookie,
 
         [Parameter(Mandatory = $false)]
-        [switch]$IncludeAuthenticationSession
+        [switch]$IncludeAuthenticationSession,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $parameters=@{}+$PSBoundParameters
@@ -1827,12 +1839,15 @@ function New-EntraSoftwareAuthenticatorData {
 
 function New-EntraSoftwareAttestation {
     param([Parameter(Mandatory)]$Provider, [Parameter(Mandatory)][string]$Challenge,
-        [ValidateSet('None', 'Packed')][string]$Format = 'None')
+        [ValidateSet('None', 'Packed')][string]$Format = 'None',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $credentialBytes = [byte[]]::new(32)
     [Security.Cryptography.RandomNumberGenerator]::Fill($credentialBytes)
     $rpId = 'login.microsoft.com'
     # Preserved research claims: these bits are synthetic and do not establish UP/UV assurance.
-    $flags = if ($Format -eq 'None') { [byte]0x5D } else { [byte]0x45 }
+    $flags = if ($Format -eq 'None') { 0x5D } else { 0x45 }
+    if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+    if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
     $authData = New-EntraSoftwareAuthenticatorData -RpId $rpId -CredentialId $credentialBytes `
         -PublicX $Provider.PublicX -PublicY $Provider.PublicY -Modulus $Provider.Modulus -Flags $flags
     if ($Format -eq 'Packed') { $Challenge = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes($Challenge)) }
@@ -2051,7 +2066,8 @@ function Invoke-EntraSoftwareGraphRegistration {
         [Parameter(Mandatory)][hashtable]$Authentication, [switch]$UseKeyVault, [string]$KeyVaultName,
         [Parameter(Mandatory)]$Context, [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
         [Parameter(Mandatory)][string]$CredentialOutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null; $graphToken = $null; $vaultToken = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -2065,7 +2081,8 @@ function Invoke-EntraSoftwareGraphRegistration {
             $vaultToken = Get-EntraSoftwareApplicationToken -Scope 'https://vault.azure.net/.default' @Authentication
             $provider = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -UserPrincipalName $UserUpn -AccessToken $vaultToken -SignatureAlgorithm $SignatureAlgorithm
         } else { $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm }
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $options.user.id -UserPrincipalName $options.user.name -DisplayName $DisplayName
         $Context.RecoveryOutputPath = $CredentialOutputPath
@@ -2145,6 +2162,10 @@ function Register-EntraSoftwarePasskey {
     Unix output is created mode 0600; Windows inherits directory ACLs and requires a private output directory.
     .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ClientSecret', SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(ValueFromPipeline)][pscustomobject]$ConfigFromPipeline,
@@ -2155,7 +2176,8 @@ function Register-EntraSoftwarePasskey {
         [Parameter(ParameterSetName = 'Certificate')][securestring]$ClientCertificatePassword,
         [Parameter(ParameterSetName = 'ManagedIdentity')][switch]$UseManagedIdentity,
         [string]$OutputPath, [switch]$UseKeyVault, [string]$KeyVaultName, [string]$TenantId, [switch]$PassThru,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     process {
         $configuration = Resolve-EntraSoftwareConfiguration -Parameters (@{} + $PSBoundParameters) `
             -ConfigFromPipeline $ConfigFromPipeline -ParameterSetName $PSCmdlet.ParameterSetName
@@ -2171,6 +2193,7 @@ function Register-EntraSoftwarePasskey {
             $path = Resolve-EntraSoftwareOutputPath -OutputPath $OutputPath -UserPrincipalName $UserUpn -DisplayName $DisplayName
             $stream = Open-EntraSoftwareCredentialOutput -OutputPath $path
             $result = Invoke-EntraSoftwareGraphRegistration -UserUpn $UserUpn -DisplayName $DisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
                 -Authentication (Get-EntraSoftwareAuthenticationParameters $configuration) `
                 -UseKeyVault:$configuration.UseKeyVault -KeyVaultName $configuration.KeyVaultName `
                 -Context $context -CredentialOutputStream $stream -CredentialOutputPath $path
@@ -2479,7 +2502,8 @@ function Invoke-EntraSoftwareNativeRegistration {
     param([Parameter(Mandatory)]$Context, [Parameter(Mandatory)][string]$DisplayName,
         [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
         [Parameter(Mandatory)][string]$CredentialOutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -2488,7 +2512,8 @@ function Invoke-EntraSoftwareNativeRegistration {
         $request = Initialize-EntraRegistrationRequest -Context $Context
         $Context.Stage = 'Attestation'
         $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $request.UserHandle `
             -UserPrincipalName $Context.UserPrincipalName -DisplayName $DisplayName
@@ -2518,13 +2543,18 @@ function Register-EntraSoftwarePasskeyViaTap {
     no I/O. Existing files are never overwritten.
     .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$TAP,
         [Parameter(Mandatory)][ValidatePattern('^[^\s@]+@[^\s@]+$')][string]$UserPrincipalName,
         [string]$TenantId, [ValidateLength(1,30)][string]$DisplayName = 'Software Passkey',
         [string]$OutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     if ($null -eq $TAP -or ($TAP -is [securestring] -and $TAP.Length -eq 0) -or
         ($TAP -is [string] -and [string]::IsNullOrWhiteSpace($TAP))) { throw 'TAP cannot be empty.' }
     Assert-EntraPasskeyDisplayName $DisplayName
@@ -2539,6 +2569,7 @@ function Register-EntraSoftwarePasskeyViaTap {
         $context = New-EntraRegistrationContext
         $context = Invoke-EntraRegistrationTapAuthentication -Context $context -TAP $TAP -UserPrincipalName $UserPrincipalName -TenantId $TenantId
         $result = Invoke-EntraSoftwareNativeRegistration -Context $context -DisplayName $DisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
             -CredentialOutputStream $stream -CredentialOutputPath $path
         $saved = $true
         [pscustomobject]@{ CredentialFilePath = $path; CredentialId = $result.Credential.credentialId; Success = $true }
@@ -2575,12 +2606,17 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     durably written before submission and retained for reconciliation after uncertain enrollment.
     .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,
         [Alias('DisplayName')][ValidateLength(1,30)][string]$PasskeyDisplayName = 'Software Passkey',
         [string]$OutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     if ($null -eq $ESTSAuthCookie -or ($ESTSAuthCookie -is [securestring] -and $ESTSAuthCookie.Length -eq 0) -or
         ($ESTSAuthCookie -is [string] -and [string]::IsNullOrWhiteSpace($ESTSAuthCookie))) { throw 'ESTSAuthCookie cannot be empty.' }
     if ($TenantId) {
@@ -2599,6 +2635,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
         $stage = 'OutputReservation'
         $stream = Open-EntraSoftwareCredentialOutput $path
         $result = Invoke-EntraSoftwareNativeRegistration -Context $context -DisplayName $PasskeyDisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
             -CredentialOutputStream $stream -CredentialOutputPath $path
         $saved = $true
         [pscustomobject]@{ CredentialFilePath = $path; CredentialId = $result.Credential.credentialId; Success = $true }
@@ -3342,7 +3379,9 @@ function New-EntraKeyVaultAttestation {
         [Parameter(Mandatory)][string]$ServerChallenge,
         [byte[]]$CredentialIdBytes,
         [string]$RelyingParty = 'login.microsoft.com',
-        [byte[]]$Modulus
+        [byte[]]$Modulus,
+        [switch]$OmitUserPresence,
+        [switch]$OmitUserVerification
     )
     $coseKey = New-PasskeyCoseKey -PublicX $PublicX -PublicY $PublicY -Modulus $Modulus
     if (-not $CredentialIdBytes) {
@@ -3355,7 +3394,10 @@ function New-EntraKeyVaultAttestation {
     $lengthBytes = [byte[]]@(($CredentialIdBytes.Length -shr 8), ($CredentialIdBytes.Length -band 255))
     # Entra refuses registration unless UP, UV and AT are all set. The UP and UV bits are
     # synthetic: a Key Vault key is not evidence of authenticator-bound UP or UV.
-    $authData = [byte[]]($rpHash + [byte[]]@(0x45, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
+    $flags = 0x45
+    if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+    if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+    $authData = [byte[]]($rpHash + [byte[]]@($flags, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
     $clientData = [ordered]@{
         type = 'webauthn.create'
         challenge = ConvertTo-Base64Url -Bytes ([System.Text.Encoding]::UTF8.GetBytes($ServerChallenge))
@@ -3426,6 +3468,10 @@ function Register-EntraKeyVaultPasskeyViaTap {
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -3459,7 +3505,11 @@ param(
     [Parameter()]
     [string]$RedirectUri = 'https://mysignins.microsoft.com',
 
-    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
     if ([string]::IsNullOrEmpty($DisplayName)) { $DisplayName = "TokenForge $(Get-Date -Format yyMMdd)" }
     Assert-EntraPasskeyDisplayName $DisplayName
@@ -3473,7 +3523,8 @@ param(
         $key = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -KeyName $KeyVaultKeyName -UserPrincipalName $context.UserPrincipalName -AccessToken $token -SignatureAlgorithm $SignatureAlgorithm
         $context = Initialize-EntraRegistrationSession -Context $context
         $request = Initialize-EntraRegistrationRequest -Context $context
-        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -Modulus $key.Modulus -ServerChallenge $request.ServerChallenge
+        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -Modulus $key.Modulus -ServerChallenge $request.ServerChallenge `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $null = Submit-EntraRegistration -Context $context -Request $request -Attestation $attestation -DisplayName $DisplayName
         Save-EntraKeyVaultRegistrationRecord -Context $context -Request $request -Attestation $attestation -KeyVaultInfo $key.keyVault -DisplayName $DisplayName -OutputPath $OutputPath -SignatureAlgorithm $SignatureAlgorithm
     } catch {
@@ -3507,6 +3558,10 @@ function Register-EntraKeyVaultPasskeyViaEstsAuth {
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -3537,7 +3592,11 @@ param(
     [Parameter()]
     [string]$RedirectUri = 'https://mysignins.microsoft.com',
 
-    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
     if ([string]::IsNullOrEmpty($PasskeyDisplayName)) { $PasskeyDisplayName = "TokenForge $(Get-Date -Format yyMMdd)" }
     Assert-EntraPasskeyDisplayName $PasskeyDisplayName
@@ -3551,7 +3610,8 @@ param(
         $key = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -KeyName $KeyVaultKeyName -UserPrincipalName $context.UserPrincipalName -AccessToken $token -SignatureAlgorithm $SignatureAlgorithm
         $context = Initialize-EntraRegistrationSession -Context $context
         $request = Initialize-EntraRegistrationRequest -Context $context
-        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -Modulus $key.Modulus -ServerChallenge $request.ServerChallenge
+        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -Modulus $key.Modulus -ServerChallenge $request.ServerChallenge `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $null = Submit-EntraRegistration -Context $context -Request $request -Attestation $attestation -DisplayName $PasskeyDisplayName
         Save-EntraKeyVaultRegistrationRecord -Context $context -Request $request -Attestation $attestation -KeyVaultInfo $key.keyVault -DisplayName $PasskeyDisplayName -OutputPath $OutputPath -SignatureAlgorithm $SignatureAlgorithm
     } catch {
@@ -3585,6 +3645,10 @@ function Register-EntraKeyVaultPasskey {
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -3618,7 +3682,11 @@ param(
     [Parameter()]
     [string]$RedirectUri = 'https://mysignins.microsoft.com',
 
-    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
     $arguments = @{} + $PSBoundParameters
     # Forward this curated command's defaults, which differ from the reference TAP command.
@@ -4616,7 +4684,7 @@ function Invoke-EntraPasskeyLoginForSession {
         'CredentialFromPipeline', 'KeyFilePath', 'UserPrincipalName', 'UserHandle',
         'CredentialIdentifier', 'PrivateKey', 'RelyingParty', 'UserAgent', 'Proxy',
         'KeyVaultName', 'KeyVaultKeyName', 'KeyVaultAccessToken', 'KeyVaultClientId',
-        'KeyVaultClientSecret', 'KeyVaultTenantId'
+        'KeyVaultClientSecret', 'KeyVaultTenantId', 'OmitUserPresence', 'OmitUserVerification'
     )) {
         if ($BoundParameters.ContainsKey($name)) {
             $loginParams[$name] = $BoundParameters[$name]
@@ -4754,6 +4822,10 @@ function Get-EntraPasskeyAccessToken {
     delegated access token (and optional refresh token) for the requested client and scopes.
     AccessToken and RefreshToken are returned as SecureString by default; use -AsPlainText,
     -RawToken, or -Json for automation output.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param(
@@ -4832,7 +4904,11 @@ function Get-EntraPasskeyAccessToken {
         [switch]$RawToken,
 
         [Parameter(Mandatory = $false)]
-        [switch]$Json
+        [switch]$Json,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $clientGuid = [guid]::Empty
@@ -4910,6 +4986,10 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
     When -UserCode is supplied (for example from an external tool running device code flow),
     authenticates with the passkey and completes the device code prompt for that code without
     polling the token endpoint.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param(
@@ -4991,7 +5071,11 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
         [switch]$RawToken,
 
         [Parameter(Mandatory = $false)]
-        [switch]$Json
+        [switch]$Json,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $externalUserCode = Normalize-OptionalString $UserCode

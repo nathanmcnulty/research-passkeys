@@ -12,7 +12,10 @@ function New-EntraPasskeyAssertion {
     param([Parameter(Mandatory)][hashtable]$Context)
     # Legacy software compatibility: these UP/UV bits are synthesized claims.
     # Local/KV signing does not establish fresh authenticator-bound user presence or verification.
-    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags 0x05
+    $flags=0x05
+    if ($Context.OmitUserPresence) { $flags=$flags -band -bnot 0x01 }
+    if ($Context.OmitUserVerification) { $flags=$flags -band -bnot 0x04 }
+    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags $flags
     $challenge=ConvertTo-Base64Url ([System.Text.Encoding]::ASCII.GetBytes($Context.InitialState.sFidoChallenge))
     $args=@{Challenge=$challenge;Origin=$Context.Origin;AuthDataBytes=$authData;SignatureAlgorithm=$Context.SignatureAlgorithm ?? 'ES256'}
     if ($Context.KeyVaultInfo) { $args.KeyVaultInfo=$Context.KeyVaultInfo;$args.KeyVaultToken=$Context.KeyVaultToken }

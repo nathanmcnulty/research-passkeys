@@ -72,6 +72,14 @@ Describe 'Generated token scripts compatibility and structure' {
     }
 }
 
+Describe 'Omitted flags reach the sign-in' {
+    It '<_> forwards both switches' -ForEach @('Get-EntraPasskeyAccessToken','Get-EntraPasskeyAccessTokenViaDeviceCode') {
+        Mock Invoke-EntraPasskeyLogin { throw 'stop' }
+        { & $_ -KeyFilePath offline.json -OmitUserPresence -OmitUserVerification } | Should -Throw 'stop'
+        Should -Invoke Invoke-EntraPasskeyLogin -Exactly -Times 1 -ParameterFilter { $OmitUserPresence -and $OmitUserVerification }
+    }
+}
+
 Describe 'Passkey token acquisition via PKCE' {
     BeforeEach {
         $script:syntheticSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

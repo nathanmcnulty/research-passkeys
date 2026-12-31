@@ -8,12 +8,17 @@ Unattended software implementation, not a FIDO-certified authenticator. Native p
 New private credential file or an existing output directory. Existing files are refused. If omitted, a new file is created in the current directory.
 .PARAMETER SignatureAlgorithm
 ES256 (P-256, default) or RS256 (RSA-4096).
+.PARAMETER OmitUserPresence
+Leaves out the UP bit (0x01). Entra refuses registration without it.
+.PARAMETER OmitUserVerification
+Leaves out the UV bit (0x04). Entra refuses registration without it.
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param([Parameter(Mandatory)][object]$TAP,
         [Parameter(Mandatory)][ValidatePattern('^[^\s@]+@[^\s@]+$')][string]$UserPrincipalName,
         [string]$TenantId, [ValidateLength(1,30)][string]$DisplayName = 'Software Passkey',
         [string]$OutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
 # Invoke public command
 Register-EntraSoftwarePasskeyViaTap @PSBoundParameters

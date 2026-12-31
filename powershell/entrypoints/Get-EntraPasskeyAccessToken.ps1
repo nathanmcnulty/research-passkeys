@@ -9,6 +9,10 @@ Authenticates using the passkey credential (local private key or Azure Key Vault
 performs an OAuth2 Authorization Code + PKCE exchange with the authenticated session.
 Returns SecureString token values by default; use -AsPlainText, -RawToken, or -Json
 for automation pipelines.
+.PARAMETER OmitUserPresence
+Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+.PARAMETER OmitUserVerification
+Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
 .EXAMPLE
 ./Get-EntraPasskeyAccessToken.ps1 -KeyFilePath ./passkey.json -RawToken
 #>
@@ -89,7 +93,11 @@ param(
     [switch]$RawToken,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Json
+    [switch]$Json,
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 # Invoke public command

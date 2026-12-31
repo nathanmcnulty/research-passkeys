@@ -46,6 +46,12 @@
 .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
 
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
+
 .PARAMETER KeyVaultKeyName
     Name for the key in Key Vault. Auto-generated as passkey-<upnprefix>-<timestamp>
     if not specified.
@@ -118,7 +124,11 @@ param(
     [Parameter()]
     [string]$RedirectUri = 'https://mysignins.microsoft.com',
 
-    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 # Invoke public command

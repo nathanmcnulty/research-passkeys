@@ -922,6 +922,7 @@ function Resolve-EntraLoginContext {
         UserPrincipalName=$user;UserHandle=$handle;CredentialId=$id;RpId=$rp;Origin=$origin
         AuthUrl=$builder.Uri.AbsoluteUri;ConfirmApplication=$ConfirmApplication;ExpectedClientId=$ExpectedClientId
         KeyVaultInfo=$kvInfo;KeyVaultToken=$token;PrivateKeyPem=$privatePem
+        OmitUserPresence=[bool]$inputValues.OmitUserPresence;OmitUserVerification=[bool]$inputValues.OmitUserVerification
         SignatureAlgorithm=$keyData.signatureAlgorithm ?? 'ES256';RedirectUri=$query.Get('redirect_uri')
         SignCount=[uint32]($keyData.signCount ?? $keyData.counter ?? 0);Session=$session;Proxy=$inputValues.Proxy
     }
@@ -943,7 +944,10 @@ function New-EntraPasskeyAssertion {
     param([Parameter(Mandatory)][hashtable]$Context)
     # Legacy software compatibility: these UP/UV bits are synthesized claims.
     # Local/KV signing does not establish fresh authenticator-bound user presence or verification.
-    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags 0x05
+    $flags=0x05
+    if ($Context.OmitUserPresence) { $flags=$flags -band -bnot 0x01 }
+    if ($Context.OmitUserVerification) { $flags=$flags -band -bnot 0x04 }
+    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags $flags
     $challenge=ConvertTo-Base64Url ([System.Text.Encoding]::ASCII.GetBytes($Context.InitialState.sFidoChallenge))
     $args=@{Challenge=$challenge;Origin=$Context.Origin;AuthDataBytes=$authData;SignatureAlgorithm=$Context.SignatureAlgorithm ?? 'ES256'}
     if ($Context.KeyVaultInfo) { $args.KeyVaultInfo=$Context.KeyVaultInfo;$args.KeyVaultToken=$Context.KeyVaultToken }
@@ -1083,6 +1087,10 @@ function Invoke-EntraPasskeyLogin {
     are synthetic; no authenticator user presence, verification or hardware assurance is
     provided. Tenant policy may reject this flow. No consent is approved.
     Cookie/session data is returned only by explicit request. This command sets no globals.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param (
@@ -1147,7 +1155,11 @@ function Invoke-EntraPasskeyLogin {
         [switch]$IncludeAuthenticationCookie,
 
         [Parameter(Mandatory = $false)]
-        [switch]$IncludeAuthenticationSession
+        [switch]$IncludeAuthenticationSession,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $parameters=@{}+$PSBoundParameters
@@ -1837,7 +1849,7 @@ function Invoke-EntraPasskeyLoginForSession {
         'CredentialFromPipeline', 'KeyFilePath', 'UserPrincipalName', 'UserHandle',
         'CredentialIdentifier', 'PrivateKey', 'RelyingParty', 'UserAgent', 'Proxy',
         'KeyVaultName', 'KeyVaultKeyName', 'KeyVaultAccessToken', 'KeyVaultClientId',
-        'KeyVaultClientSecret', 'KeyVaultTenantId'
+        'KeyVaultClientSecret', 'KeyVaultTenantId', 'OmitUserPresence', 'OmitUserVerification'
     )) {
         if ($BoundParameters.ContainsKey($name)) {
             $loginParams[$name] = $BoundParameters[$name]
@@ -1977,6 +1989,10 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
     When -UserCode is supplied (for example from an external tool running device code flow),
     authenticates with the passkey and completes the device code prompt for that code without
     polling the token endpoint.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param(
@@ -2058,7 +2074,11 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
         [switch]$RawToken,
 
         [Parameter(Mandatory = $false)]
-        [switch]$Json
+        [switch]$Json,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $externalUserCode = Normalize-OptionalString $UserCode

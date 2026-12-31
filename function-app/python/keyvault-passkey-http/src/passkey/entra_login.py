@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -8,7 +9,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import requests
 from cryptography.hazmat.primitives import hashes, serialization
@@ -16,15 +17,16 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 from .common import (
     PasskeyProtocolError,
-    PasskeySecurityError,
     PasskeyValidationError,
     RP_ID,
     USER_AGENT,
+    authenticator_flags,
     b64url_decode,
     b64url_encode,
     configure_requests_session,
     normalize_user_agent,
     parse_ests_config,
+    validate_credential_algorithm,
 )
 from .keyvault import get_key_vault_access_token
 
@@ -55,6 +57,7 @@ def load_credential_record(
 ) -> dict[str, Any]:
     with open(credential_path, "r", encoding="utf-8") as handle:
         payload = json.load(handle)
+    validate_credential_algorithm(payload)
 
     if key_vault_name or key_vault_key_name:
         payload.setdefault("keyVault", {})
@@ -79,7 +82,10 @@ def authenticate_with_passkey(
     proxy: str | None = None,
     session: requests.Session | None = None,
     debug: bool = False,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> PasskeyLoginResult:
+    validate_credential_algorithm(credential)
     target_user = _get_required_string(credential, "userName", "username", "userPrincipalName")
     user_handle = _normalize_base64url(_get_required_string(credential, "userHandle"))
     credential_id = _normalize_credential_id(_get_required_string(credential, "credentialId"))
@@ -128,7 +134,9 @@ def authenticate_with_passkey(
     if not has_fido or not session_info.get("sFidoChallenge"):
         raise PasskeyProtocolError("FIDO2 authentication not available for this user.")
 
-    auth_data = _new_authenticator_data(relying_party, sign_count)
+    auth_data = _new_authenticator_data(
+        relying_party, sign_count, user_present=user_present, user_verified=user_verified
+    )
     challenge = b64url_encode(str(session_info["sFidoChallenge"]).encode("ascii"))
     origin = f"https://{urlparse(origin_url).hostname or relying_party}"
     client_data_json = json.dumps(
@@ -217,18 +225,23 @@ def authenticate_with_passkey(
     if use_key_vault:
         time.sleep(0.5)
 
-    payload["flowToken"] = (((session_info.get("oGetCredTypeResult") or {}).get("FlowToken")))
-    login_response = session.post(
-        "https://login.microsoftonline.com/common/login?sso_reload=true",
-        data=payload,
-        allow_redirects=False,
-        timeout=60,
-    )
-    _debug_response("fido sso reload", login_response, session, enabled=debug)
-    if use_key_vault:
-        time.sleep(0.5)
+    # The first post can finish authorization or return a page to answer. Posting the assertion again breaks both.
+    redirect_uri = parse_qs(urlparse(auth_url).query).get("redirect_uri", [""])[0]
+    completed = _is_authorization_complete(login_response, redirect_uri)
+    first_page = None if completed else _try_extract_json_payload(login_response.text)
+    if not completed and not (isinstance(first_page, dict) and first_page.get("pgid")):
+        payload["flowToken"] = (((session_info.get("oGetCredTypeResult") or {}).get("FlowToken")))
+        login_response = session.post(
+            "https://login.microsoftonline.com/common/login?sso_reload=true",
+            data=payload,
+            allow_redirects=False,
+            timeout=60,
+        )
+        _debug_response("fido sso reload", login_response, session, enabled=debug)
+        if use_key_vault:
+            time.sleep(0.5)
 
-    debug_page = _try_extract_json_payload(login_response.text)
+    debug_page = None if completed else _try_extract_json_payload(login_response.text)
     current_page_id = debug_page.get("pgid") if isinstance(debug_page, dict) else None
     last_page_id = None
     loop_count = 0
@@ -300,7 +313,7 @@ def authenticate_with_passkey(
     if use_key_vault:
         time.sleep(0.5)
 
-    completion_response = _follow_completion_redirects(session, last_response)
+    completion_response = last_response if completed else _follow_completion_redirects(session, last_response)
     _debug_response("completion", completion_response, session, enabled=debug)
     ests_cookies = [cookie for cookie in session.cookies if cookie.name.startswith("ESTS")]
     if completion_response is not None:
@@ -445,11 +458,21 @@ def _try_extract_json_payload(content: str) -> dict[str, Any] | None:
         return None
 
 
-def _new_authenticator_data(relying_party: str, sign_count: int) -> bytes:
-    del relying_party, sign_count
-    raise PasskeySecurityError(
-        "Software-backed assertions are disabled because this process cannot prove fresh user presence or verification."
-    )
+def _is_authorization_complete(response: requests.Response, redirect_uri: str) -> bool:
+    location = response.headers.get("Location")
+    if response.status_code not in (301, 302, 303) or not location or not redirect_uri:
+        return False
+    expected, actual = urlparse(redirect_uri), urlparse(location)
+    if (expected.scheme, expected.netloc, expected.path or "/") != (actual.scheme, actual.netloc, actual.path or "/"):
+        return False
+    codes = parse_qs(actual.query).get("code", [])
+    return len(codes) == 1 and bool(codes[0].strip())
+
+
+def _new_authenticator_data(relying_party: str, sign_count: int, *, user_present: bool, user_verified: bool) -> bytes:
+    rp_id_hash = hashlib.sha256(relying_party.encode("utf-8")).digest()
+    flags = authenticator_flags(user_present=user_present, user_verified=user_verified)
+    return rp_id_hash + flags + int(sign_count).to_bytes(4, "big")
 
 
 def _new_fido_signature(

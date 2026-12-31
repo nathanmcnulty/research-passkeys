@@ -6,7 +6,9 @@ function New-EntraKeyVaultAttestation {
         [Parameter(Mandatory)][string]$ServerChallenge,
         [byte[]]$CredentialIdBytes,
         [string]$RelyingParty = 'login.microsoft.com',
-        [byte[]]$Modulus
+        [byte[]]$Modulus,
+        [switch]$OmitUserPresence,
+        [switch]$OmitUserVerification
     )
     $coseKey = New-PasskeyCoseKey -PublicX $PublicX -PublicY $PublicY -Modulus $Modulus
     if (-not $CredentialIdBytes) {
@@ -19,7 +21,10 @@ function New-EntraKeyVaultAttestation {
     $lengthBytes = [byte[]]@(($CredentialIdBytes.Length -shr 8), ($CredentialIdBytes.Length -band 255))
     # Entra refuses registration unless UP, UV and AT are all set. The UP and UV bits are
     # synthetic: a Key Vault key is not evidence of authenticator-bound UP or UV.
-    $authData = [byte[]]($rpHash + [byte[]]@(0x45, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
+    $flags = 0x45
+    if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+    if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+    $authData = [byte[]]($rpHash + [byte[]]@($flags, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
     $clientData = [ordered]@{
         type = 'webauthn.create'
         challenge = ConvertTo-Base64Url -Bytes ([System.Text.Encoding]::UTF8.GetBytes($ServerChallenge))

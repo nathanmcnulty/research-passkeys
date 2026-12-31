@@ -39,7 +39,8 @@ function Invoke-EntraSoftwareGraphRegistration {
         [Parameter(Mandatory)][hashtable]$Authentication, [switch]$UseKeyVault, [string]$KeyVaultName,
         [Parameter(Mandatory)]$Context, [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
         [Parameter(Mandatory)][string]$CredentialOutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null; $graphToken = $null; $vaultToken = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -53,7 +54,8 @@ function Invoke-EntraSoftwareGraphRegistration {
             $vaultToken = Get-EntraSoftwareApplicationToken -Scope 'https://vault.azure.net/.default' @Authentication
             $provider = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -UserPrincipalName $UserUpn -AccessToken $vaultToken -SignatureAlgorithm $SignatureAlgorithm
         } else { $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm }
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $options.user.id -UserPrincipalName $options.user.name -DisplayName $DisplayName
         $Context.RecoveryOutputPath = $CredentialOutputPath

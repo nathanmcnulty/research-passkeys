@@ -10,6 +10,10 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
     When -UserCode is supplied (for example from an external tool running device code flow),
     authenticates with the passkey and completes the device code prompt for that code without
     polling the token endpoint.
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
     #>
     [CmdletBinding()]
     param(
@@ -91,7 +95,11 @@ function Get-EntraPasskeyAccessTokenViaDeviceCode {
         [switch]$RawToken,
 
         [Parameter(Mandatory = $false)]
-        [switch]$Json
+        [switch]$Json,
+
+        [switch]$OmitUserPresence,
+
+        [switch]$OmitUserVerification
     )
     process {
         $externalUserCode = Normalize-OptionalString $UserCode

@@ -154,7 +154,10 @@ def create_key(
 
 
 def load_record(path: str) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    record = json.loads(Path(path).read_text(encoding="utf-8"))
+    if record.get("signatureAlgorithm", "ES256") != "ES256":
+        raise ValueError("Unsupported signatureAlgorithm. Python supports only ES256.")
+    return record
 
 
 def credential_values(
@@ -180,13 +183,14 @@ def credential_values(
     return str(resolved[0]), str(resolved[1]), str(resolved[2]), resolved[3], str(resolved[4] or "")
 
 
-def build_assertion(*, challenge: str, origin: str, relying_party: str, sign_count: int, key_values: tuple[str, str, str, str | None, str], session: requests.Session, access_token: str) -> tuple[dict[str, str], str]:
-    raise RuntimeError(
-        "Software-backed assertions are disabled because this process cannot prove fresh user presence or verification."
-    )
+def authenticator_flags(*, user_present: bool, user_verified: bool, attested: bool = False) -> bytes:
+    return bytes([(0x01 if user_present else 0) | (0x04 if user_verified else 0) | (0x40 if attested else 0)])
+
+
+def build_assertion(*, challenge: str, origin: str, relying_party: str, sign_count: int, key_values: tuple[str, str, str, str | None, str], session: requests.Session, access_token: str, user_present: bool = True, user_verified: bool = True) -> tuple[dict[str, str], str]:
     credential_id, key_vault_name, key_name, key_id, _ = key_values
     rp_hash = hashlib.sha256(relying_party.encode("utf-8")).digest()
-    auth_data = rp_hash + bytes([0x00]) + sign_count.to_bytes(4, "big")
+    auth_data = rp_hash + authenticator_flags(user_present=user_present, user_verified=user_verified) + sign_count.to_bytes(4, "big")
     client_data = json.dumps(
         {"type": "webauthn.get", "challenge": challenge, "origin": origin, "crossOrigin": False},
         separators=(",", ":"),

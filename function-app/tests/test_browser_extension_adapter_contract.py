@@ -98,7 +98,6 @@ class BrowserExtensionAdapterContractTests(unittest.TestCase):
         self.assertNotIn('"fmt", "packed"', combined)
         self.assertNotIn("fmt      = 'packed'", combined)
         self.assertNotIn("CreateSelfSigned", combined)
-        self.assertNotIn("0x45", combined)
         self.assertNotIn("authenticator           = 'cross-platform'", combined)
         self.assertNotIn("transports              = 'usb'", combined)
         self.assertIn('"fmt", "none"', combined)

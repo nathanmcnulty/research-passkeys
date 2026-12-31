@@ -52,6 +52,11 @@
 .PARAMETER SignCount
     Four-byte authenticator signature counter. The registration POC starts at zero.
     Persist and increment this value for a production authenticator implementation.
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01) in the assertion.
+
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04) in the assertion.
 #>
 
 [CmdletBinding()]
@@ -97,7 +102,11 @@ param(
     [hashtable]$AdditionalHeaders = @{},
 
     [Parameter()]
-    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
+    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 $ErrorActionPreference = 'Stop'
@@ -259,8 +268,10 @@ $webSession = New-OktaWebSession -CookieHeader $CookieHeader -Origin $Origin -Us
 $rpHash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($oktaHost))
 $counterBytes = [BitConverter]::GetBytes([uint32]$SignCount)
 [Array]::Reverse($counterBytes)
-throw [System.NotSupportedException]::new('Software-backed assertions are disabled because this process cannot prove fresh user presence or verification.')
-[byte[]]$authenticatorData = $rpHash + [byte[]]@(0x00) + [byte[]]$counterBytes
+$flags = 0x05
+if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+[byte[]]$authenticatorData = $rpHash + [byte[]]@($flags) + [byte[]]$counterBytes
 
 $clientDataJson = [ordered]@{
     type        = 'webauthn.get'

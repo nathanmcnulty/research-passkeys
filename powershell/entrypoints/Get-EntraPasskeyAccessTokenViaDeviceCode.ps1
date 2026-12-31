@@ -9,6 +9,10 @@ Requests an Entra device code (or accepts an external -UserCode), authenticates 
 the passkey credential, approves the device login prompt, and polls for the access token.
 Returns SecureString token values by default; use -AsPlainText, -RawToken, or -Json
 for automation pipelines.
+.PARAMETER OmitUserPresence
+Leaves out the UP bit (0x01). Entra refuses the sign-in without it.
+.PARAMETER OmitUserVerification
+Leaves out the UV bit (0x04). Entra refuses the sign-in without it.
 .EXAMPLE
 ./Get-EntraPasskeyAccessTokenViaDeviceCode.ps1 -KeyFilePath ./passkey.json -RawToken
 #>
@@ -92,7 +96,11 @@ param(
     [switch]$RawToken,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Json
+    [switch]$Json,
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 # Invoke public command

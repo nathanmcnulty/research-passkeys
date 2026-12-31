@@ -92,6 +92,15 @@ class KeyVaultKeyMaterial:
     public_key_y: bytes
 
 
+def validate_credential_algorithm(credential: dict[str, object]) -> None:
+    if credential.get("signatureAlgorithm", "ES256") != "ES256":
+        raise PasskeyValidationError("Unsupported signatureAlgorithm. Python supports only ES256.")
+
+
+def authenticator_flags(*, user_present: bool, user_verified: bool, attested: bool = False) -> bytes:
+    return bytes([(0x01 if user_present else 0) | (0x04 if user_verified else 0) | (0x40 if attested else 0)])
+
+
 def b64url_encode(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
 

@@ -2,7 +2,8 @@ function Invoke-EntraSoftwareNativeRegistration {
     param([Parameter(Mandatory)]$Context, [Parameter(Mandatory)][string]$DisplayName,
         [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
         [Parameter(Mandatory)][string]$CredentialOutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -11,7 +12,8 @@ function Invoke-EntraSoftwareNativeRegistration {
         $request = Initialize-EntraRegistrationRequest -Context $Context
         $Context.Stage = 'Attestation'
         $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $request.UserHandle `
             -UserPrincipalName $Context.UserPrincipalName -DisplayName $DisplayName

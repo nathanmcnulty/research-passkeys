@@ -9,13 +9,18 @@ function Register-EntraSoftwarePasskeyViaTap {
     no I/O. Existing files are never overwritten.
     .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$TAP,
         [Parameter(Mandatory)][ValidatePattern('^[^\s@]+@[^\s@]+$')][string]$UserPrincipalName,
         [string]$TenantId, [ValidateLength(1,30)][string]$DisplayName = 'Software Passkey',
         [string]$OutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     if ($null -eq $TAP -or ($TAP -is [securestring] -and $TAP.Length -eq 0) -or
         ($TAP -is [string] -and [string]::IsNullOrWhiteSpace($TAP))) { throw 'TAP cannot be empty.' }
     Assert-EntraPasskeyDisplayName $DisplayName
@@ -30,6 +35,7 @@ function Register-EntraSoftwarePasskeyViaTap {
         $context = New-EntraRegistrationContext
         $context = Invoke-EntraRegistrationTapAuthentication -Context $context -TAP $TAP -UserPrincipalName $UserPrincipalName -TenantId $TenantId
         $result = Invoke-EntraSoftwareNativeRegistration -Context $context -DisplayName $DisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
             -CredentialOutputStream $stream -CredentialOutputPath $path
         $saved = $true
         [pscustomobject]@{ CredentialFilePath = $path; CredentialId = $result.Credential.credentialId; Success = $true }

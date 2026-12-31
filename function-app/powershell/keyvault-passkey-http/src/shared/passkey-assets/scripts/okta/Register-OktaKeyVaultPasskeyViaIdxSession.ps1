@@ -39,6 +39,12 @@
 .PARAMETER KeyVaultAccessToken
     Optional Key Vault access token. If omitted, Az.Accounts and Azure CLI are tried.
 
+.PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01) in the registration.
+
+.PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04) in the registration.
+
 .NOTES
     The flow has been derived from an Okta browser HAR. It intentionally emulates a
     cross-platform authenticator (transport usb) and reports any direct-attestation policy
@@ -79,7 +85,11 @@ param(
     [hashtable]$AdditionalHeaders = @{},
 
     [Parameter()]
-    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
+    [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
+
+    [switch]$OmitUserPresence,
+
+    [switch]$OmitUserVerification
 )
 
 $ErrorActionPreference = 'Stop'
@@ -238,7 +248,7 @@ $supportedAlgorithms = @($activation.pubKeyCredParams | ForEach-Object { $_.alg 
 if (-7 -notin $supportedAlgorithms) {
     throw "Okta did not offer ES256 (-7). This POC currently requires ES256; offered algorithms: $($supportedAlgorithms -join ', ')."
 }
-if ($activation.authenticatorSelection.userVerification -and $activation.authenticatorSelection.userVerification -ne 'required') {
+if (-not $OmitUserVerification -and $activation.authenticatorSelection.userVerification -and $activation.authenticatorSelection.userVerification -ne 'required') {
     Write-Warning "Okta returned userVerification='$($activation.authenticatorSelection.userVerification)'; the POC will still report UV in authenticator data."
 }
 
@@ -265,12 +275,14 @@ $credentialId = ConvertTo-Base64Url $credentialIdBytes
 $coseKey = [ordered]@{ 1 = 2; 3 = -7; -1 = 1; -2 = $publicKeyX; -3 = $publicKeyY }
 $coseKeyBytes = [byte[]](New-CBOREncoded $coseKey)
 $rpHash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($rpId))
-$flags = [byte[]]@(0x40) # attested credential data; no authenticator-bound UP or UV claim
+$flags = 0x45 # user present, user verified, attested credential data
+if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
 $counter = [byte[]]@(0, 0, 0, 0)
 $aaguid = [byte[]]::new(16)
 $credentialLength = [BitConverter]::GetBytes([uint16]$credentialIdBytes.Length)
 [Array]::Reverse($credentialLength)
-[byte[]]$authenticatorData = $rpHash + $flags + $counter + $aaguid + $credentialLength + $credentialIdBytes + $coseKeyBytes
+[byte[]]$authenticatorData = $rpHash + [byte[]]@($flags) + $counter + $aaguid + $credentialLength + $credentialIdBytes + $coseKeyBytes
 
 # Okta returns a base64url challenge. Unlike the Entra flow, WebAuthn clientData preserves
 # this value as-is rather than base64url-encoding its UTF-8 representation a second time.

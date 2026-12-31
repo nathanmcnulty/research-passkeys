@@ -9,12 +9,17 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     durably written before submission and retained for reconciliation after uncertain enrollment.
     .PARAMETER SignatureAlgorithm
     ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,
         [Alias('DisplayName')][ValidateLength(1,30)][string]$PasskeyDisplayName = 'Software Passkey',
         [string]$OutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     if ($null -eq $ESTSAuthCookie -or ($ESTSAuthCookie -is [securestring] -and $ESTSAuthCookie.Length -eq 0) -or
         ($ESTSAuthCookie -is [string] -and [string]::IsNullOrWhiteSpace($ESTSAuthCookie))) { throw 'ESTSAuthCookie cannot be empty.' }
     if ($TenantId) {
@@ -33,6 +38,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
         $stage = 'OutputReservation'
         $stream = Open-EntraSoftwareCredentialOutput $path
         $result = Invoke-EntraSoftwareNativeRegistration -Context $context -DisplayName $PasskeyDisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
             -CredentialOutputStream $stream -CredentialOutputPath $path
         $saved = $true
         [pscustomobject]@{ CredentialFilePath = $path; CredentialId = $result.Credential.credentialId; Success = $true }

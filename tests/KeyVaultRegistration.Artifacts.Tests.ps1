@@ -56,9 +56,9 @@ Describe 'Generated Key Vault standalone and module contracts' {
     It 'retains every baseline named parameter on standalone entrypoints and exported commands' {
         $contracts = @{
             'Initialize-EntraPasskeyKeyVault' = @('SubscriptionId','ResourceGroupName','KeyVaultName','Location','ServicePrincipalName','KeyVaultSku','EnablePurgeProtection','SecretExpirationMonths','SkipServicePrincipal','SkipSecret','SkipKeyVault','PassThru')
-            'Register-EntraKeyVaultPasskey' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
-            'Register-EntraKeyVaultPasskeyViaTap' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
-            'Register-EntraKeyVaultPasskeyViaEstsAuth' = @('ESTSAuthCookie','KeyVaultName','TenantId','KeyVaultKeyName','PasskeyDisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
+            'Register-EntraKeyVaultPasskey' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm','OmitUserPresence','OmitUserVerification')
+            'Register-EntraKeyVaultPasskeyViaTap' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm','OmitUserPresence','OmitUserVerification')
+            'Register-EntraKeyVaultPasskeyViaEstsAuth' = @('ESTSAuthCookie','KeyVaultName','TenantId','KeyVaultKeyName','PasskeyDisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm','OmitUserPresence','OmitUserVerification')
         }
         foreach ($name in $contracts.Keys) {
             $target = @($manifest.Scripts | Where-Object { $_.EntryPoint -match "/$name\.ps1$" })[0]

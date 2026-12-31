@@ -1178,12 +1178,15 @@ function New-EntraSoftwareAuthenticatorData {
 
 function New-EntraSoftwareAttestation {
     param([Parameter(Mandatory)]$Provider, [Parameter(Mandatory)][string]$Challenge,
-        [ValidateSet('None', 'Packed')][string]$Format = 'None')
+        [ValidateSet('None', 'Packed')][string]$Format = 'None',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $credentialBytes = [byte[]]::new(32)
     [Security.Cryptography.RandomNumberGenerator]::Fill($credentialBytes)
     $rpId = 'login.microsoft.com'
     # Preserved research claims: these bits are synthetic and do not establish UP/UV assurance.
-    $flags = if ($Format -eq 'None') { [byte]0x5D } else { [byte]0x45 }
+    $flags = if ($Format -eq 'None') { 0x5D } else { 0x45 }
+    if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
+    if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
     $authData = New-EntraSoftwareAuthenticatorData -RpId $rpId -CredentialId $credentialBytes `
         -PublicX $Provider.PublicX -PublicY $Provider.PublicY -Modulus $Provider.Modulus -Flags $flags
     if ($Format -eq 'Packed') { $Challenge = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes($Challenge)) }
@@ -1288,7 +1291,8 @@ function Invoke-EntraSoftwareNativeRegistration {
     param([Parameter(Mandatory)]$Context, [Parameter(Mandatory)][string]$DisplayName,
         [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
         [Parameter(Mandatory)][string]$CredentialOutputPath,
-        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -1297,7 +1301,8 @@ function Invoke-EntraSoftwareNativeRegistration {
         $request = Initialize-EntraRegistrationRequest -Context $Context
         $Context.Stage = 'Attestation'
         $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $request.ServerChallenge -Format Packed `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $request.UserHandle `
             -UserPrincipalName $Context.UserPrincipalName -DisplayName $DisplayName

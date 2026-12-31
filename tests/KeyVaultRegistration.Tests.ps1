@@ -55,6 +55,22 @@ Describe 'Key Vault registration source contracts' {
         Should -Invoke Register-EntraKeyVaultPasskeyViaTap -Times 1 -ParameterFilter { $DisplayName -eq '' }
     }
 
+    It 'clears only the omitted flags <Cleared>' -ForEach @(
+        @{ Omit=@{}; Cleared=0x00 }
+        @{ Omit=@{OmitUserPresence=$true}; Cleared=0x01 }
+        @{ Omit=@{OmitUserVerification=$true}; Cleared=0x04 }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Cleared=0x05 }
+    ) {
+        $a = New-EntraKeyVaultAttestation -PublicX $x -PublicY $y -ServerChallenge offline @Omit
+        $a.AuthenticatorData[32] | Should -Be (0x45 - $Cleared)
+    }
+
+    It 'forwards the omitted flags from the curated command' {
+        Mock Register-EntraKeyVaultPasskeyViaTap {}
+        Register-EntraKeyVaultPasskey -TAP synthetic -UserPrincipalName offline@example.test -KeyVaultName offline-vault -OmitUserVerification -Confirm:$false
+        Should -Invoke Register-EntraKeyVaultPasskeyViaTap -Exactly -Times 1 -ParameterFilter { $OmitUserVerification -and -not $OmitUserPresence }
+    }
+
     It 'preserves none attestation with synthetic UP/UV flags and explicit challenge encoding' {
         $credentialBytes = [byte[]](65..96)
         $a = New-EntraKeyVaultAttestation -PublicX $x -PublicY $y -ServerChallenge 'offline-challenge' -CredentialIdBytes $credentialBytes

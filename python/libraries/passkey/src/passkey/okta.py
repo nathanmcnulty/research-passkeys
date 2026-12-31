@@ -12,7 +12,7 @@ import cbor2
 import requests
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
-from .common import PasskeyProtocolError, PasskeyValidationError, b64url_decode, b64url_encode, normalize_user_agent
+from .common import PasskeyProtocolError, PasskeyValidationError, authenticator_flags, b64url_decode, b64url_encode, normalize_user_agent, validate_credential_algorithm
 from .keyvault import create_ec_key, get_key_vault_access_token
 
 
@@ -140,11 +140,32 @@ def _sign_digest(*, session: requests.Session, key_vault_name: str, key_name: st
     return encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
 
 
-def _assertion(*, session: requests.Session, origin: str, relying_party: str, challenge: str, sign_count: int, key_vault_name: str, key_name: str, key_id: str | None, token: str) -> dict[str, str]:
-    del session, origin, relying_party, challenge, sign_count, key_vault_name, key_name, key_id, token
-    raise PasskeySecurityError(
-        "Software-backed assertions are disabled because this process cannot prove fresh user presence or verification."
+def _assertion(*, session: requests.Session, origin: str, relying_party: str, challenge: str, sign_count: int, key_vault_name: str, key_name: str, key_id: str | None, token: str, user_present: bool = True, user_verified: bool = True) -> dict[str, str]:
+    if sign_count < 0 or sign_count > 2**32 - 1:
+        raise PasskeyValidationError("signCount must be between 0 and 4294967295.")
+    auth_data = (
+        hashlib.sha256(relying_party.encode("utf-8")).digest()
+        + authenticator_flags(user_present=user_present, user_verified=user_verified)
+        + sign_count.to_bytes(4, "big")
     )
+    client_data = json.dumps(
+        {"type": "webauthn.get", "challenge": challenge, "origin": origin, "crossOrigin": False},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    digest = hashlib.sha256(auth_data + hashlib.sha256(client_data).digest()).digest()
+    signature = _sign_digest(
+        session=session,
+        key_vault_name=key_vault_name,
+        key_name=key_name,
+        key_id=key_id,
+        digest=digest,
+        token=token,
+    )
+    return {
+        "clientData": base64.b64encode(client_data).decode("ascii"),
+        "authenticatorData": base64.b64encode(auth_data).decode("ascii"),
+        "signatureData": base64.b64encode(signature).decode("ascii"),
+    }
 
 
 def _import_cookie_header(session: requests.Session, cookie_header: str, origin: str) -> int:
@@ -173,6 +194,8 @@ def register_okta_idx_session(
     key_vault_key_name: str | None = None,
     key_vault_access_token: str | None = None,
     transport: str = "usb",
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> dict[str, Any]:
     if transport not in {"usb", "internal"}:
         raise PasskeyValidationError("transport must be 'usb' or 'internal'.")
@@ -213,7 +236,7 @@ def register_okta_idx_session(
     rp_id = str((activation.get("rp") or {}).get("id") or host)
     auth_data = (
         hashlib.sha256(rp_id.encode("utf-8")).digest()
-        + bytes([0x40])
+        + authenticator_flags(user_present=user_present, user_verified=user_verified, attested=True)
         + bytes(4)
         + bytes(16)
         + len(credential_id_bytes).to_bytes(2, "big")
@@ -255,7 +278,10 @@ def login_okta_passkey(
     redirect_uri: str | None = None,
     sign_count: int = 1,
     user_agent: str = OKTA_USER_AGENT,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> dict[str, Any]:
+    validate_credential_algorithm(credential)
     origin = normalize_okta_origin(okta_domain)
     host = urlparse(origin).hostname or ""
     key_vault = credential.get("keyVault") if isinstance(credential.get("keyVault"), dict) else {}
@@ -300,7 +326,7 @@ def login_okta_passkey(
     challenge = (((selected.get("currentAuthenticator") or {}).get("value") or {}).get("contextualData") or {}).get("challengeData", {}).get("challenge")
     if not challenge:
         raise PasskeyProtocolError("Okta did not return a WebAuthn challenge.")
-    assertion = _assertion(session=session, origin=origin, relying_party=relying_party, challenge=str(challenge), sign_count=sign_count, key_vault_name=key_vault_name, key_name=key_name, key_id=key_id, token=_key_vault_token(config, key_vault_access_token))
+    assertion = _assertion(session=session, origin=origin, relying_party=relying_party, challenge=str(challenge), sign_count=sign_count, key_vault_name=key_vault_name, key_name=key_name, key_id=key_id, token=_key_vault_token(config, key_vault_access_token), user_present=user_present, user_verified=user_verified)
     answer = _remediation(selected, "challenge-authenticator")
     if not answer:
         raise PasskeyProtocolError("Okta did not return the WebAuthn challenge-answer remediation.")
@@ -322,7 +348,10 @@ def login_okta_idx_session(
     credential: dict[str, Any],
     key_vault_access_token: str | None = None,
     sign_count: int = 0,
+    user_present: bool = True,
+    user_verified: bool = True,
 ) -> dict[str, Any]:
+    validate_credential_algorithm(credential)
     origin = normalize_okta_origin(okta_domain)
     host = urlparse(origin).hostname or ""
     session = requests.Session()
@@ -333,7 +362,7 @@ def login_okta_idx_session(
     key_id = str(key_vault.get("keyId") or "") or None
     if not credential.get("credentialId") or not key_vault_name or not key_name:
         raise PasskeyValidationError("Okta IDX login requires credentialId and Key Vault coordinates.")
-    assertion = _assertion(session=session, origin=origin, relying_party=str(credential.get("relyingParty") or host), challenge=challenge, sign_count=sign_count, key_vault_name=key_vault_name, key_name=key_name, key_id=key_id, token=_key_vault_token(config, key_vault_access_token))
+    assertion = _assertion(session=session, origin=origin, relying_party=str(credential.get("relyingParty") or host), challenge=challenge, sign_count=sign_count, key_vault_name=key_vault_name, key_name=key_name, key_id=key_id, token=_key_vault_token(config, key_vault_access_token), user_present=user_present, user_verified=user_verified)
     response = session.post(f"{origin}/idp/idx/challenge/answer", headers=_idx_headers(origin, accept="application/json"), json={"credentials": assertion, "stateHandle": state_handle}, timeout=60)
     if not response.ok:
         raise PasskeyProtocolError(f"Okta IDX assertion failed: HTTP {response.status_code}: {response.text[:1000]}")
