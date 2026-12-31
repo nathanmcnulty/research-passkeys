@@ -1,7 +1,7 @@
 function Invoke-EntraPasskeyLogin {
     <#
     .SYNOPSIS
-    Performs experimental Entra authentication with a local P-256 or Key Vault signing key.
+    Performs experimental Entra authentication with a local or Key Vault signing key (ES256 or RS256).
     .DESCRIPTION
     Unattended software implementation, not a FIDO-certified authenticator. UP/UV flags
     are synthetic; no authenticator user presence, verification or hardware assurance is

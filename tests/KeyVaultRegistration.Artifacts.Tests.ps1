@@ -42,6 +42,9 @@ BeforeAll {
     $script:keyBoundary = {
         $MaximumRedirection | Should -Be 0
         $Uri | Should -Be 'https://offline-vault.vault.azure.net/keys/offline-key/create?api-version=7.4'
+        if (($Body | ConvertFrom-Json).kty -eq 'RSA') {
+            return @{key=@{kid="https://offline-vault.vault.azure.net/keys/offline-key/$version";kty='RSA';n=('w' * 512);e='AQAB'}}
+        }
         @{key=@{kid="https://offline-vault.vault.azure.net/keys/offline-key/$version";kty='EC';crv='P-256';x=$x64;y=$y64}}
     }
     $script:fileBoundary = { $script:writtenRecord = $Value | ConvertFrom-Json }
@@ -53,9 +56,9 @@ Describe 'Generated Key Vault standalone and module contracts' {
     It 'retains every baseline named parameter on standalone entrypoints and exported commands' {
         $contracts = @{
             'Initialize-EntraPasskeyKeyVault' = @('SubscriptionId','ResourceGroupName','KeyVaultName','Location','ServicePrincipalName','KeyVaultSku','EnablePurgeProtection','SecretExpirationMonths','SkipServicePrincipal','SkipSecret','SkipKeyVault','PassThru')
-            'Register-EntraKeyVaultPasskey' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri')
-            'Register-EntraKeyVaultPasskeyViaTap' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri')
-            'Register-EntraKeyVaultPasskeyViaEstsAuth' = @('ESTSAuthCookie','KeyVaultName','TenantId','KeyVaultKeyName','PasskeyDisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri')
+            'Register-EntraKeyVaultPasskey' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
+            'Register-EntraKeyVaultPasskeyViaTap' = @('TAP','UserPrincipalName','TenantId','KeyVaultName','KeyVaultKeyName','DisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
+            'Register-EntraKeyVaultPasskeyViaEstsAuth' = @('ESTSAuthCookie','KeyVaultName','TenantId','KeyVaultKeyName','PasskeyDisplayName','OutputPath','KeyVaultAccessToken','UserAgent','RedirectUri','SignatureAlgorithm')
         }
         foreach ($name in $contracts.Keys) {
             $target = @($manifest.Scripts | Where-Object { $_.EntryPoint -match "/$name\.ps1$" })[0]
@@ -183,7 +186,10 @@ Describe 'Whole generated Key Vault enrollment workflows' {
         $command = if ($Surface -eq 'standalone') { Join-Path $root $target.Path } else { 'Passkey\Register-EntraKeyVaultPasskey' }
         $parameters = @{TAP='offline';UserPrincipalName='offline@example.test';TenantId=$tenant;KeyVaultName='offline-vault';KeyVaultKeyName='offline-key';KeyVaultAccessToken='offline-token';OutputPath='offline.json';Confirm=$false}
         $warnings = @()
-        $record = & $command @parameters -WarningVariable warnings
+        $record = & $command @parameters -SignatureAlgorithm RS256 -WarningVariable warnings
+        $record.signatureAlgorithm | Should -BeExactly RS256
+        $scope = if ($Surface -eq 'module') { @{ModuleName='Passkey'} } else { @{} }
+        Should -Invoke Set-Content @scope -Times 1 -Exactly -ParameterFilter { ($Value | ConvertFrom-Json).signatureAlgorithm -ceq 'RS256' }
         $record.credentialId | Should -Not -BeNullOrEmpty
         @($warnings).Count | Should -Be 1
         $warnings = @()
@@ -194,6 +200,7 @@ Describe 'Whole generated Key Vault enrollment workflows' {
         (Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri 'about:synthetic-mock-check').StatusCode | Should -Be 200
         $target = @($manifest.Scripts | Where-Object { $_.EntryPoint -match '/Register-EntraKeyVaultPasskeyViaTap\.ps1$' })[0]
         $record = & (Join-Path $root $target.Path) -TAP 'offline' -UserPrincipalName 'offline@example.test' -TenantId $tenant -KeyVaultName 'offline-vault' -KeyVaultKeyName 'offline-key' -KeyVaultAccessToken 'offline-token' -OutputPath 'offline.json' -Confirm:$false
+        $record.PSObject.Properties.Name | Should -Not -Contain signatureAlgorithm
         $record.credentialId | Should -Not -BeNullOrEmpty
         $record.keyVault.keyId | Should -Be "https://offline-vault.vault.azure.net/keys/offline-key/$version"
         Should -Invoke Set-Content -Times 1

@@ -30,7 +30,8 @@ Describe 'Complete Graph software registration through <Surface>' -ForEach @(@{ 
         Mock Invoke-RestMethod {
             if ($Uri -match '/creationOptions\(') {
                 $name = if ($global:SoftwareGraphFixture.Mode -eq 'mismatch') { 'other@example.invalid' } else { 'fixture@example.invalid' }
-                return @{ publicKey = @{ challenge = 'AQID'; rp = @{ id = 'login.microsoft.com' }; user = @{ id = 'BAUG'; name = $name }; pubKeyCredParams = @(@{ alg = -7; type = 'public-key' }) } }
+                $alg = if ($global:SoftwareGraphFixture.Mode -eq 'rsa') { -257 } else { -7 }
+                return @{ publicKey = @{ challenge = 'AQID'; rp = @{ id = 'login.microsoft.com' }; user = @{ id = 'BAUG'; name = $name }; pubKeyCredParams = @(@{ alg = $alg; type = 'public-key' }) } }
             }
             if ($Uri -match '/keys/[^/]+/create\?') {
                 $name = ([uri]$Uri).AbsolutePath.Split('/')[2]
@@ -63,11 +64,28 @@ Describe 'Complete Graph software registration through <Surface>' -ForEach @(@{ 
         $result | ConvertTo-Json -Depth 5 | Should -Not -Match 'SYNTHETIC-APPLICATION-SECRET|BEGIN PRIVATE'
         $saved = Get-Content $outputPath -Raw | ConvertFrom-Json
         $saved.privateKey | Should -Match '^-----BEGIN PRIVATE KEY-----'
+        $saved.PSObject.Properties.Name | Should -Not -Contain signatureAlgorithm
         $saved.userHandle | Should -Be BAUG
         $saved.relyingParty | Should -Be 'login.microsoft.com'
         if (-not $IsWindows) {
             [int][IO.File]::GetUnixFileMode($outputPath) | Should -Be ([int]([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite))
         }
+    }
+    It 'registers RS256 when Graph offers only -257' {
+        $global:SoftwareGraphFixture.Mode = 'rsa'
+        $null = & $command @parameters -SignatureAlgorithm RS256
+        $saved = Get-Content $outputPath -Raw | ConvertFrom-Json
+        $saved.signatureAlgorithm | Should -BeExactly RS256
+        $rsa = [Security.Cryptography.RSA]::Create()
+        try {
+            $rsa.ImportFromPem($saved.privateKey)
+            $rsa.KeySize | Should -Be 3072
+        } finally { $rsa.Dispose() }
+    }
+    It 'stops before key creation when Graph offers only -7 for RS256' {
+        { & $command @parameters -SignatureAlgorithm RS256 -UseKeyVault -KeyVaultName fixture-vault } | Should -Throw
+        Should -Invoke Invoke-RestMethod @mockScope -Exactly -Times 0 -ParameterFilter { $Uri -match '/keys/' }
+        Test-Path $outputPath | Should -BeFalse
     }
     It 'persists a versioned Key Vault reference and preserves KeyName without exporting a private key' {
         $result = & $command @parameters -UseKeyVault -KeyVaultName fixture-vault -PassThru

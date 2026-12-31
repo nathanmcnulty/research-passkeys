@@ -10,7 +10,8 @@ function Assert-EntraLoginUri {
 
 function Invoke-EntraLoginWebRequest {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][hashtable]$Context,[Parameter(Mandatory)][string]$Uri,[string]$Method='Get',$Body)
+    param([Parameter(Mandatory)][hashtable]$Context,[Parameter(Mandatory)][string]$Uri,[string]$Method='Get',$Body,
+        [string]$AssertionRedirectUri)
     $current = Assert-EntraLoginUri $Uri
     for ($redirects = 0; $redirects -le 10; $redirects++) {
         $args = @{Uri=$current.AbsoluteUri;Method=$Method;WebSession=$Context.Session;MaximumRedirection=0;SkipHttpErrorCheck=$true;UseBasicParsing=$true;ConnectionTimeoutSeconds=30;OperationTimeoutSeconds=30;Verbose=$false;Debug=$false}
@@ -34,6 +35,19 @@ function Invoke-EntraLoginWebRequest {
         if ($locations.Count -ne 1 -or [string]::IsNullOrWhiteSpace([string]$locations[0])) { throw 'Entra login returned an invalid redirect.' }
         try {
             $next = [uri]::new($current,[string]$locations[0])
+            # The first assertion can finish authorization. Discard the code without following the callback.
+            $callback = $null
+            if ($AssertionRedirectUri -and $redirects -eq 0 -and [int]$response.StatusCode -in 301,302,303 -and
+                [uri]::TryCreate($AssertionRedirectUri,[UriKind]::Absolute,[ref]$callback) -and -not $callback.Fragment) {
+                $separator = if ($callback.Query) { '&' } else { '?' }
+                $prefix = $callback.AbsoluteUri + $separator
+                if ($next.AbsoluteUri.StartsWith($prefix,[StringComparison]::Ordinal)) {
+                    $query = [Web.HttpUtility]::ParseQueryString($next.AbsoluteUri.Substring($prefix.Length).Split('#')[0])
+                    if ($query.AllKeys -ccontains 'code' -and $query.GetValues('code').Count -eq 1 -and -not [string]::IsNullOrWhiteSpace($query.Get('code'))) {
+                        return @{ AssertionComplete = $true }
+                    }
+                }
+            }
             $current = Assert-EntraLoginUri $next.AbsoluteUri
         } catch { $Error.Remove($_); throw 'Entra login returned an invalid or untrusted redirect; details suppressed.' }
         # Never re-post an assertion to a redirected target, including same-origin 307/308.

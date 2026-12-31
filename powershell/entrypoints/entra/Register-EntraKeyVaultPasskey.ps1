@@ -11,7 +11,7 @@
     generated in Azure Key Vault (never exported) instead of saved to a local file.
 
     Flow:
-    1. Key Vault Setup: Acquire KV token, create EC P-256 key in Key Vault
+    1. Key Vault Setup: Acquire KV token, create P-256 or RSA-3072 key in Key Vault
     2. TAP Login: Full login flow using AccessPass field (ps=56)
     3. Token Exchange: Auth code + PKCE → access_token + refresh_token
     4. Session Setup: session/authorize → NGC MFA claims refresh → SessionCtxV2
@@ -42,6 +42,9 @@
 .PARAMETER KeyVaultName
     The name of the Azure Key Vault where the credential key will be stored.
     The user must have Key Vault Crypto Officer or equivalent key-creation permission on this vault.
+
+.PARAMETER SignatureAlgorithm
+    ES256 (P-256, default) or RS256 (RSA-3072).
 
 .PARAMETER KeyVaultKeyName
     Name for the key in Key Vault. Auto-generated as passkey-<upnprefix>-<timestamp>
@@ -113,7 +116,9 @@ param(
     [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
 
     [Parameter()]
-    [string]$RedirectUri = 'https://mysignins.microsoft.com'
+    [string]$RedirectUri = 'https://mysignins.microsoft.com',
+
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
 )
 
 # Invoke public command

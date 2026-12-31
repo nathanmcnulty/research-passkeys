@@ -1,10 +1,10 @@
 function New-EntraSoftwareAuthenticatorData {
     param([Parameter(Mandatory)][string]$RpId, [Parameter(Mandatory)][byte[]]$CredentialId,
-        [Parameter(Mandatory)][byte[]]$PublicX, [Parameter(Mandatory)][byte[]]$PublicY, [byte]$Flags = 0x45)
-    if ($RpId -cne 'login.microsoft.com' -or $CredentialId.Length -ne 32 -or $PublicX.Length -ne 32 -or $PublicY.Length -ne 32) {
-        throw 'Software attestation requires the Entra RP and 32-byte P-256 coordinates/credential ID.'
+        [byte[]]$PublicX, [byte[]]$PublicY, [byte]$Flags = 0x45, [byte[]]$Modulus)
+    if ($RpId -cne 'login.microsoft.com' -or $CredentialId.Length -ne 32) {
+        throw 'Software attestation requires the Entra RP and a 32-byte credential ID.'
     }
-    $cose = [ordered]@{ [int]1 = [int]2; [int]3 = [int]-7; [int]-1 = [int]1; [int]-2 = $PublicX; [int]-3 = $PublicY }
+    $cose = New-PasskeyCoseKey -PublicX $PublicX -PublicY $PublicY -Modulus $Modulus
     $bytes = [Collections.Generic.List[byte]]::new()
     $bytes.AddRange([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($RpId)))
     $bytes.Add($Flags); $bytes.AddRange([byte[]]::new(4)); $bytes.AddRange([byte[]]::new(16))
@@ -22,7 +22,7 @@ function New-EntraSoftwareAttestation {
     # Preserved research claims: these bits are synthetic and do not establish UP/UV assurance.
     $flags = if ($Format -eq 'None') { [byte]0x5D } else { [byte]0x45 }
     $authData = New-EntraSoftwareAuthenticatorData -RpId $rpId -CredentialId $credentialBytes `
-        -PublicX $Provider.PublicX -PublicY $Provider.PublicY -Flags $flags
+        -PublicX $Provider.PublicX -PublicY $Provider.PublicY -Modulus $Provider.Modulus -Flags $flags
     if ($Format -eq 'Packed') { $Challenge = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes($Challenge)) }
     elseif ((Confirm-Base64Url $Challenge) -cne $Challenge -or (ConvertTo-Base64Url (ConvertFrom-Base64Url $Challenge)) -cne $Challenge) { throw 'Graph creation challenge is not canonical base64url.' }
     $clientData = [ordered]@{ type = 'webauthn.create'; challenge = $Challenge; origin = "https://$rpId"; crossOrigin = $false } | ConvertTo-Json -Compress

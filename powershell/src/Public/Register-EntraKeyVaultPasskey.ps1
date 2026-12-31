@@ -1,3 +1,4 @@
+function Register-EntraKeyVaultPasskey {
 <#
 .SYNOPSIS
     Registers a FIDO2 passkey using a Temporary Access Pass, with the credential
@@ -7,8 +8,9 @@
     Generates none attestation with AT-only flags. It does not establish authenticator-bound UP/UV.
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
+.PARAMETER SignatureAlgorithm
+    ES256 (P-256, default) or RS256 (RSA-3072).
 #>
-function Register-EntraKeyVaultPasskey {
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
     [Parameter(Mandatory)]
@@ -39,7 +41,9 @@ param(
     [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
 
     [Parameter()]
-    [string]$RedirectUri = 'https://mysignins.microsoft.com'
+    [string]$RedirectUri = 'https://mysignins.microsoft.com',
+
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
 )
     $arguments = @{} + $PSBoundParameters
     # Forward this curated command's defaults, which differ from the reference TAP command.

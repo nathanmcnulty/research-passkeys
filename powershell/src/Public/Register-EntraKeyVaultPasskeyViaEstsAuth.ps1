@@ -1,3 +1,4 @@
+function Register-EntraKeyVaultPasskeyViaEstsAuth {
 <#
 .SYNOPSIS
     Registers a FIDO2 passkey using an ESTSAUTH cookie, with the credential
@@ -7,8 +8,9 @@
     Generates none attestation with AT-only flags. It does not establish authenticator-bound UP/UV.
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
+.PARAMETER SignatureAlgorithm
+    ES256 (P-256, default) or RS256 (RSA-3072).
 #>
-function Register-EntraKeyVaultPasskeyViaEstsAuth {
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
     [Parameter(Mandatory)]
@@ -36,7 +38,9 @@ param(
     [string]$UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
 
     [Parameter()]
-    [string]$RedirectUri = 'https://mysignins.microsoft.com'
+    [string]$RedirectUri = 'https://mysignins.microsoft.com',
+
+    [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256'
 )
     if ([string]::IsNullOrEmpty($PasskeyDisplayName)) { $PasskeyDisplayName = "TokenForge $(Get-Date -Format yyMMdd)" }
     Assert-EntraPasskeyDisplayName $PasskeyDisplayName
@@ -47,12 +51,12 @@ param(
         $context = New-EntraRegistrationContext -RedirectUri $RedirectUri -UserAgent $UserAgent
         $context = Invoke-EntraRegistrationCookieAuthentication -Context $context -ESTSAuthCookie (ConvertTo-PlainTextValue $ESTSAuthCookie) -TenantId $TenantId
         $token = Get-KeyVaultToken -AccessToken $KeyVaultAccessToken
-        $key = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -KeyName $KeyVaultKeyName -UserPrincipalName $context.UserPrincipalName -AccessToken $token
+        $key = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -KeyName $KeyVaultKeyName -UserPrincipalName $context.UserPrincipalName -AccessToken $token -SignatureAlgorithm $SignatureAlgorithm
         $context = Initialize-EntraRegistrationSession -Context $context
         $request = Initialize-EntraRegistrationRequest -Context $context
-        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -ServerChallenge $request.ServerChallenge
+        $attestation = New-EntraKeyVaultAttestation -PublicX $key.PublicX -PublicY $key.PublicY -Modulus $key.Modulus -ServerChallenge $request.ServerChallenge
         $null = Submit-EntraRegistration -Context $context -Request $request -Attestation $attestation -DisplayName $PasskeyDisplayName
-        Save-EntraKeyVaultRegistrationRecord -Context $context -Request $request -Attestation $attestation -KeyVaultInfo $key.keyVault -DisplayName $PasskeyDisplayName -OutputPath $OutputPath
+        Save-EntraKeyVaultRegistrationRecord -Context $context -Request $request -Attestation $attestation -KeyVaultInfo $key.keyVault -DisplayName $PasskeyDisplayName -OutputPath $OutputPath -SignatureAlgorithm $SignatureAlgorithm
     } catch {
         # Only the locally constructed, bound public-record recovery error may escape.
         if ($attestation -and $key -and $_.FullyQualifiedErrorId -like 'CredentialRecordWriteFailed,*' -and

@@ -1,19 +1,19 @@
 function New-EntraKeyVaultAttestation {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][byte[]]$PublicX,
-        [Parameter(Mandatory)][byte[]]$PublicY,
+        [byte[]]$PublicX,
+        [byte[]]$PublicY,
         [Parameter(Mandatory)][string]$ServerChallenge,
         [byte[]]$CredentialIdBytes,
-        [string]$RelyingParty = 'login.microsoft.com'
+        [string]$RelyingParty = 'login.microsoft.com',
+        [byte[]]$Modulus
     )
-    if ($PublicX.Length -ne 32 -or $PublicY.Length -ne 32) { throw 'EC P-256 coordinates must be 32 bytes.' }
+    $coseKey = New-PasskeyCoseKey -PublicX $PublicX -PublicY $PublicY -Modulus $Modulus
     if (-not $CredentialIdBytes) {
         $CredentialIdBytes = [byte[]]::new(32)
         [System.Security.Cryptography.RandomNumberGenerator]::Fill($CredentialIdBytes)
     }
     if ($CredentialIdBytes.Length -gt [uint16]::MaxValue) { throw 'Credential ID is too long.' }
-    $coseKey = [ordered]@{ 1 = 2; 3 = -7; -1 = 1; -2 = $PublicX; -3 = $PublicY }
     $coseBytes = [byte[]](New-CBOREncoded -Value $coseKey)
     $rpHash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($RelyingParty))
     $lengthBytes = [byte[]]@(($CredentialIdBytes.Length -shr 8), ($CredentialIdBytes.Length -band 255))

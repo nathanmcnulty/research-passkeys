@@ -11,5 +11,6 @@ function New-EntraSoftwareCredentialRecord {
     if ($Provider.PSObject.Properties['PrivateKeyPem']) { $record.privateKey = $Provider.PrivateKeyPem }
     elseif ($Provider.PSObject.Properties['keyVault']) { $record.keyVault = $Provider.keyVault }
     else { throw 'Registration provider cannot serialize a key reference.' }
+    if ($Provider.SignatureAlgorithm -eq 'RS256') { $record.signatureAlgorithm = 'RS256' }
     return $record
 }

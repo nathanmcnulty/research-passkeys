@@ -86,6 +86,27 @@ Describe 'Key creation and immutable registration references' {
         Mock Invoke-RestMethod { @{ key = @{ kid = "https://other-vault.vault.azure.net/keys/offline-key/$version"; kty='EC';crv='P-256';x=ConvertTo-Base64Url $x;y=ConvertTo-Base64Url $y } } }
         { New-EntraKeyVaultRegistrationKey -VaultName 'offline-vault' -KeyName 'offline-key' -UserPrincipalName 'offline@example.test' -AccessToken 'synthetic' } | Should -Throw
     }
+    It 'requests sign and verify for RSA-3072 and encodes the returned modulus in none attestation' {
+        $n = [byte[]](@(0xC1) + [byte[]]::new(382) + @(0x03))
+        Mock Invoke-RestMethod { @{ key = @{ kid="https://offline-vault.vault.azure.net/keys/offline-key/$version"; kty='RSA'; n=ConvertTo-Base64Url $n; e='AQAB' } } }
+        $key = New-EntraKeyVaultRegistrationKey -VaultName offline-vault -KeyName offline-key -UserPrincipalName offline@example.test -AccessToken synthetic -SignatureAlgorithm RS256
+        Should -Invoke Invoke-RestMethod -Exactly -Times 1 -ParameterFilter {
+            $create = $Body | ConvertFrom-Json
+            $create.kty -ceq 'RSA' -and $create.key_size -eq 3072 -and ($create.key_ops -join ',') -ceq 'sign,verify' -and -not $create.crv
+        }
+        $a = New-EntraKeyVaultAttestation -Modulus $key.Modulus -ServerChallenge offline
+        $a.AuthenticatorData[32] | Should -Be 0x40
+        [Convert]::ToHexString($a.AuthenticatorData[87..($a.AuthenticatorData.Length-1)]) | Should -BeExactly ('A401030339010020590180' + [Convert]::ToHexString($n) + '2143010001')
+    }
+    It 'rejects invalid RSA key replies' -ForEach @(
+        @{ Field='kty'; Value='EC' }, @{ Field='n'; Value=('w' * 512 + 'AA') },
+        @{ Field='n'; Value=('A' * 512) }, @{ Field='e'; Value='Aw' }
+    ) {
+        $reply = @{ kid="https://offline-vault.vault.azure.net/keys/offline-key/$version"; kty='RSA'; n=('w' * 512); e='AQAB' }
+        $reply[$Field] = $Value
+        Mock Invoke-RestMethod { @{ key=$reply } }
+        { New-EntraKeyVaultRegistrationKey -VaultName offline-vault -KeyName offline-key -UserPrincipalName offline@example.test -AccessToken synthetic -SignatureAlgorithm RS256 } | Should -Throw '*RSA-3072*'
+    }
     It 'rejects a missing or unversioned returned key ID' {
         foreach ($id in @('', 'https://offline-vault.vault.azure.net/keys/offline-key')) {
             Mock Invoke-RestMethod { @{ key = @{ kid = $id; kty='EC';crv='P-256';x=ConvertTo-Base64Url $x;y=ConvertTo-Base64Url $y } } }

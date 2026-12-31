@@ -27,7 +27,7 @@ change caller defaults or leave credentials in global variables.
 
 The public commands are:
 
-- `Invoke-EntraPasskeyLogin`: local P-256 or versioned Key Vault signing
+- `Invoke-EntraPasskeyLogin`: local or versioned Key Vault signing (ES256 or RS256)
 - `Get-EntraPasskeyAccessToken`: passkey authentication followed by OAuth2 PKCE access-token exchange
 - `Get-EntraPasskeyAccessTokenViaDeviceCode`: passkey authentication completing an Entra device code flow to acquire an access token
 - `Get-AzureResourcePimEligibility`: discovers and validates eligible Azure resource roles and schedule IDs via ARM Authorization APIs (`2020-10-01`)

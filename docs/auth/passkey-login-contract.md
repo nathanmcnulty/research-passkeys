@@ -10,7 +10,7 @@ This contract defines the stored credential shape consumed by:
 - `python\libraries\passkey\src\passkey\entra_login.py`
 - `python\samples\entra\invoke_entra_passkey_login.py`
 
-It is the contract downstream repos should target when they want one stored passkey record to work across both languages.
+Use ES256 for records shared with Python. RS256 is supported by PowerShell only.
 
 ## Canonical fields
 
@@ -24,6 +24,7 @@ New writers should prefer these names:
 | `relyingParty` | Yes | RP ID, usually `login.microsoft.com`. |
 | `url` | Recommended | Origin URL used to derive `clientDataJSON` origin. |
 | `signCount` | Recommended | Signature counter. Readers default to `0` when omitted. |
+| `signatureAlgorithm` | No | Case-sensitive `ES256` (P-256, default) or `RS256` (RSA with SHA-256 and PKCS#1 v1.5). |
 | `keyVault` or `privateKey` | Yes | Choose Key Vault-backed or local-key signing material. |
 
 ## Backward-compatible aliases
@@ -71,13 +72,6 @@ The current readers still accept these aliases to avoid breaking older records:
 
 ## Current writer behavior
 
-The current PowerShell registration flow writes a compatible record with:
-
-- `userName`
-- `credentialId`
-- `userHandle`
-- `relyingParty`
-- `url`
-- `keyVault`
-
-It does not currently emit `signCount`; both login implementations already treat a missing counter as `0`.
+PowerShell registration omits `signatureAlgorithm` for ES256. With `-SignatureAlgorithm RS256`
+it creates a 3072-bit RSA key locally or in Key Vault and writes `"signatureAlgorithm": "RS256"`.
+The key must match the algorithm. PowerShell rejects invalid values before requesting a token or signing.

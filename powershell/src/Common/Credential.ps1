@@ -1,6 +1,9 @@
 function Assert-CredentialData {
     param([AllowNull()]$Data)
     if ($Data -isnot [System.Collections.IDictionary]) { throw 'Credential JSON must contain one object.' }
+    if ($Data.Contains('signatureAlgorithm') -and -not ('ES256'.Equals($Data.signatureAlgorithm) -or 'RS256'.Equals($Data.signatureAlgorithm))) {
+        throw 'Credential signatureAlgorithm must be ES256 or RS256.'
+    }
     foreach ($name in @('username', 'userName', 'userPrincipalName', 'userHandle', 'credentialId', 'relyingParty', 'rpId', 'url', 'privateKey', 'keyValue')) {
         if ($Data.Contains($name) -and ($Data[$name] -isnot [string] -or [string]::IsNullOrWhiteSpace($Data[$name]))) {
             throw "Credential property '$name' must be a nonempty string."

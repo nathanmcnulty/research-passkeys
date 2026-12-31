@@ -134,6 +134,17 @@ Describe 'Software attestation and provider lifecycle' {
         $data = New-EntraSoftwareAuthenticatorData -RpId 'login.microsoft.com' -CredentialId ([byte[]]::new(32)) -PublicX $script:Key.PublicX -PublicY $script:Key.PublicY
         $data[32] | Should -Be 0x45
     }
+    It 'encodes the RSA credential independently of the packed batch certificate' {
+        $provider = New-SoftwarePasskeyKey -SignatureAlgorithm RS256
+        try {
+            $provider.Key.KeySize | Should -Be 3072
+            $public = $provider.Key.ExportParameters($false)
+            $null = New-EntraSoftwareAttestation -Provider $provider -Challenge synthetic -Format Packed
+            $script:EncodedAttestation.attStmt.alg | Should -Be -7
+            $data = $script:EncodedAttestation.authData
+            [Convert]::ToHexString($data[87..($data.Length-1)]) | Should -BeExactly ('A401030339010020590180' + [Convert]::ToHexString($public.Modulus) + '2143010001')
+        } finally { Clear-SoftwarePasskeyKey $provider }
+    }
     It 'disposes the key and clears the export representation' {
         $provider = New-SoftwarePasskeyKey
         Clear-SoftwarePasskeyKey $provider
