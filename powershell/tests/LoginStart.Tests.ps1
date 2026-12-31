@@ -6,7 +6,7 @@ BeforeAll {
 }
 Describe 'Stored credential signing' {
     BeforeAll {
-        $rsa = [Security.Cryptography.RSA]::Create(3072)
+        $rsa = [Security.Cryptography.RSA]::Create(4096)
         $public = [Security.Cryptography.RSA]::Create()
         $public.ImportParameters($rsa.ExportParameters($false))
         $ec = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)

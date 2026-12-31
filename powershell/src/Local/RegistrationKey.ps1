@@ -1,7 +1,7 @@
 function New-SoftwarePasskeyKey {
     param([ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
     # The returned key is caller-owned. Never return this object through ordinary logging.
-    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(3072) }
+    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(4096) }
     else { [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7')) }
     try {
         $public = $key.ExportParameters($false)

@@ -79,7 +79,7 @@ Describe 'Complete Graph software registration through <Surface>' -ForEach @(@{ 
         $rsa = [Security.Cryptography.RSA]::Create()
         try {
             $rsa.ImportFromPem($saved.privateKey)
-            $rsa.KeySize | Should -Be 3072
+            $rsa.KeySize | Should -Be 4096
         } finally { $rsa.Dispose() }
     }
     It 'stops before key creation when Graph offers only -7 for RS256' {

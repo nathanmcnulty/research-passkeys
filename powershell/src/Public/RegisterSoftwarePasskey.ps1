@@ -11,7 +11,7 @@ function Register-EntraSoftwarePasskey {
     with ClientSecret kept as SecureString, never plaintext.
     Unix output is created mode 0600; Windows inherits directory ACLs and requires a private output directory.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(DefaultParameterSetName = 'ClientSecret', SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(ValueFromPipeline)][pscustomobject]$ConfigFromPipeline,

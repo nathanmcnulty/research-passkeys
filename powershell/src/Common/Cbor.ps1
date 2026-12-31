@@ -1,7 +1,7 @@
 function New-PasskeyCoseKey {
     param([byte[]]$PublicX, [byte[]]$PublicY, [byte[]]$Modulus)
     if ($null -ne $Modulus) {
-        if ($Modulus.Length -ne 384 -or $Modulus[0] -eq 0) { throw 'RSA-3072 requires a 384-byte unsigned modulus.' }
+        if ($Modulus.Length -ne 512 -or $Modulus[0] -eq 0) { throw 'RSA-4096 requires a 512-byte unsigned modulus.' }
         return [ordered]@{ 1 = 3; 3 = -257; -1 = $Modulus; -2 = [byte[]]@(1,0,1) }
     }
     if ($PublicX.Length -ne 32 -or $PublicY.Length -ne 32) { throw 'EC P-256 coordinates must be 32 bytes.' }

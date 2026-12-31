@@ -5,7 +5,7 @@ Register a research Entra software passkey with Graph application authentication
 .DESCRIPTION
 Unattended software implementation, not a FIDO-certified authenticator. Synthetic UP/UV claims do not establish authenticator presence, verification or hardware assurance. Output files are never silently overwritten. Explicit PassThru forwards application configuration with ClientSecret kept as SecureString, never plaintext. Unix files use 0600; Windows requires a private directory because directory ACLs are inherited. WhatIf performs no I/O.
 .PARAMETER SignatureAlgorithm
-ES256 (P-256, default) or RS256 (RSA-3072).
+ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(DefaultParameterSetName = 'ClientSecret', SupportsShouldProcess, ConfirmImpact = 'High')]
 param([Parameter(ValueFromPipeline)][pscustomobject]$ConfigFromPipeline,

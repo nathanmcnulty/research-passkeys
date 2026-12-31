@@ -73,5 +73,5 @@ The current readers still accept these aliases to avoid breaking older records:
 ## Current writer behavior
 
 PowerShell registration omits `signatureAlgorithm` for ES256. With `-SignatureAlgorithm RS256`
-it creates a 3072-bit RSA key locally or in Key Vault and writes `"signatureAlgorithm": "RS256"`.
+it creates a 4096-bit RSA key locally or in Key Vault and writes `"signatureAlgorithm": "RS256"`.
 The key must match the algorithm. PowerShell rejects invalid values before requesting a token or signing.

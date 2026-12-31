@@ -9,7 +9,7 @@ function Register-EntraKeyVaultPasskeyViaTap {
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(

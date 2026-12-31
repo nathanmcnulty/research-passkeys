@@ -7,7 +7,7 @@ Unattended software implementation, not a FIDO-certified authenticator. Native p
 .PARAMETER OutputPath
 New private credential file or an existing output directory. Existing files are refused. If omitted, a new file is created in the current directory.
 .PARAMETER SignatureAlgorithm
-ES256 (P-256, default) or RS256 (RSA-3072).
+ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param([Parameter(Mandatory)][object]$TAP,

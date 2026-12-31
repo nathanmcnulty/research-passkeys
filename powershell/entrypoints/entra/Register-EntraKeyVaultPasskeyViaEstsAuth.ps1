@@ -16,7 +16,7 @@
     UserPrincipalName is also extracted from the JWT after token exchange.
 
     Flow:
-    1. Key Vault Setup: Acquire KV token, create P-256 or RSA-3072 key in Key Vault
+    1. Key Vault Setup: Acquire KV token, create P-256 or RSA-4096 key in Key Vault
     2. Silent Auth: Injects ESTSAUTH cookie → authorize (no prompt) → 302 with auth code
     3. Token Exchange: Auth code + PKCE → access_token + refresh_token
     4. Session Setup: session/authorize → NGC MFA claims refresh → SessionCtxV2
@@ -46,7 +46,7 @@
     is used for initial auth and the tenant is resolved from the JWT tid claim.
 
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 
 .PARAMETER KeyVaultKeyName
     Name for the key in Key Vault. Auto-generated as passkey-<upnprefix>-<timestamp>

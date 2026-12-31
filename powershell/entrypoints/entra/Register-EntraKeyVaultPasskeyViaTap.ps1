@@ -11,7 +11,7 @@
     generated in Azure Key Vault (never exported) instead of saved to a local file.
 
     Flow:
-    1. Key Vault Setup: Acquire KV token, create P-256 or RSA-3072 key in Key Vault
+    1. Key Vault Setup: Acquire KV token, create P-256 or RSA-4096 key in Key Vault
     2. TAP Login: Full login flow using AccessPass field (ps=56)
     3. Token Exchange: Auth code + PKCE → access_token + refresh_token
     4. Session Setup: session/authorize → NGC MFA claims refresh → SessionCtxV2
@@ -44,7 +44,7 @@
     The user must have Key Vault Crypto Officer or equivalent key-creation permission on this vault.
 
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 
 .PARAMETER KeyVaultKeyName
     Name for the key in Key Vault. Auto-generated as passkey-<upnprefix>-<timestamp>

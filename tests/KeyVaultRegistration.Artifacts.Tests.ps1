@@ -43,7 +43,7 @@ BeforeAll {
         $MaximumRedirection | Should -Be 0
         $Uri | Should -Be 'https://offline-vault.vault.azure.net/keys/offline-key/create?api-version=7.4'
         if (($Body | ConvertFrom-Json).kty -eq 'RSA') {
-            return @{key=@{kid="https://offline-vault.vault.azure.net/keys/offline-key/$version";kty='RSA';n=('w' * 512);e='AQAB'}}
+            return @{key=@{kid="https://offline-vault.vault.azure.net/keys/offline-key/$version";kty='RSA';n=('w' * 683);e='AQAB'}}
         }
         @{key=@{kid="https://offline-vault.vault.azure.net/keys/offline-key/$version";kty='EC';crv='P-256';x=$x64;y=$y64}}
     }

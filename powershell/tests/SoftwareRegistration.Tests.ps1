@@ -137,12 +137,12 @@ Describe 'Software attestation and provider lifecycle' {
     It 'encodes the RSA credential independently of the packed batch certificate' {
         $provider = New-SoftwarePasskeyKey -SignatureAlgorithm RS256
         try {
-            $provider.Key.KeySize | Should -Be 3072
+            $provider.Key.KeySize | Should -Be 4096
             $public = $provider.Key.ExportParameters($false)
             $null = New-EntraSoftwareAttestation -Provider $provider -Challenge synthetic -Format Packed
             $script:EncodedAttestation.attStmt.alg | Should -Be -7
             $data = $script:EncodedAttestation.authData
-            [Convert]::ToHexString($data[87..($data.Length-1)]) | Should -BeExactly ('A401030339010020590180' + [Convert]::ToHexString($public.Modulus) + '2143010001')
+            [Convert]::ToHexString($data[87..($data.Length-1)]) | Should -BeExactly ('A401030339010020590200' + [Convert]::ToHexString($public.Modulus) + '2143010001')
         } finally { Clear-SoftwarePasskeyKey $provider }
     }
     It 'disposes the key and clears the export representation' {

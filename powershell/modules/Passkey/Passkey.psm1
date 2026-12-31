@@ -1128,7 +1128,7 @@ function Invoke-EntraPasskeyLogin {
 function New-PasskeyCoseKey {
     param([byte[]]$PublicX, [byte[]]$PublicY, [byte[]]$Modulus)
     if ($null -ne $Modulus) {
-        if ($Modulus.Length -ne 384 -or $Modulus[0] -eq 0) { throw 'RSA-3072 requires a 384-byte unsigned modulus.' }
+        if ($Modulus.Length -ne 512 -or $Modulus[0] -eq 0) { throw 'RSA-4096 requires a 512-byte unsigned modulus.' }
         return [ordered]@{ 1 = 3; 3 = -257; -1 = $Modulus; -2 = [byte[]]@(1,0,1) }
     }
     if ($PublicX.Length -ne 32 -or $PublicY.Length -ne 32) { throw 'EC P-256 coordinates must be 32 bytes.' }
@@ -1757,7 +1757,7 @@ function New-EntraKeyVaultRegistrationKey {
     }
     # Validate the host and path before transmitting the bearer token.
     $reference = Resolve-KeyVaultReference -VaultName $VaultName -KeyName $KeyName
-    $body = if ($SignatureAlgorithm -eq 'RS256') { @{ kty = 'RSA'; key_size = 3072; key_ops = @('sign', 'verify') } }
+    $body = if ($SignatureAlgorithm -eq 'RS256') { @{ kty = 'RSA'; key_size = 4096; key_ops = @('sign', 'verify') } }
     else { @{ kty = 'EC'; crv = 'P-256'; key_ops = @('sign', 'verify') } }
     $response = Invoke-RestMethod -Uri "https://$($reference.vaultName).vault.azure.net/keys/$($reference.keyName)/create?api-version=7.4" `
         -Method POST -Headers @{ Authorization = "Bearer $AccessToken" } -ContentType 'application/json' `
@@ -1766,8 +1766,8 @@ function New-EntraKeyVaultRegistrationKey {
     if ([string]$response.key.kid -cnotmatch '/keys/[a-zA-Z0-9-]{1,127}/[a-fA-F0-9]{32}$') { throw 'Key Vault did not return a versioned key ID.' }
     if ($SignatureAlgorithm -eq 'RS256') {
         $modulus = [byte[]](ConvertFrom-Base64Url $response.key.n)
-        if (-not 'RSA'.Equals($response.key.kty) -or $modulus.Length -ne 384 -or $modulus[0] -eq 0 -or -not 'AQAB'.Equals($response.key.e)) {
-            throw 'Key Vault did not return an RSA-3072 public key with exponent 65537.'
+        if (-not 'RSA'.Equals($response.key.kty) -or $modulus.Length -ne 512 -or $modulus[0] -eq 0 -or -not 'AQAB'.Equals($response.key.e)) {
+            throw 'Key Vault did not return an RSA-4096 public key with exponent 65537.'
         }
         return [pscustomobject]@{ Modulus = $modulus; keyVault = $stored; AccessToken = $AccessToken; SignatureAlgorithm = 'RS256' }
     }
@@ -1784,7 +1784,7 @@ function New-EntraKeyVaultRegistrationKey {
 function New-SoftwarePasskeyKey {
     param([ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
     # The returned key is caller-owned. Never return this object through ordinary logging.
-    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(3072) }
+    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(4096) }
     else { [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7')) }
     try {
         $public = $key.ExportParameters($false)
@@ -2144,7 +2144,7 @@ function Register-EntraSoftwarePasskey {
     with ClientSecret kept as SecureString, never plaintext.
     Unix output is created mode 0600; Windows inherits directory ACLs and requires a private output directory.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(DefaultParameterSetName = 'ClientSecret', SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(ValueFromPipeline)][pscustomobject]$ConfigFromPipeline,
@@ -2517,7 +2517,7 @@ function Register-EntraSoftwarePasskeyViaTap {
     before submission and retained for reconciliation after uncertain enrollment. WhatIf causes
     no I/O. Existing files are never overwritten.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$TAP,
@@ -2574,7 +2574,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     prove authenticator presence, verification or hardware assurance. The private credential is
     durably written before submission and retained for reconciliation after uncertain enrollment.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,
@@ -3425,7 +3425,7 @@ function Register-EntraKeyVaultPasskeyViaTap {
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -3506,7 +3506,7 @@ function Register-EntraKeyVaultPasskeyViaEstsAuth {
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -3584,7 +3584,7 @@ function Register-EntraKeyVaultPasskey {
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(

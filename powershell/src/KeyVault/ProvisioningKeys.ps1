@@ -15,7 +15,7 @@ function New-EntraKeyVaultRegistrationKey {
     }
     # Validate the host and path before transmitting the bearer token.
     $reference = Resolve-KeyVaultReference -VaultName $VaultName -KeyName $KeyName
-    $body = if ($SignatureAlgorithm -eq 'RS256') { @{ kty = 'RSA'; key_size = 3072; key_ops = @('sign', 'verify') } }
+    $body = if ($SignatureAlgorithm -eq 'RS256') { @{ kty = 'RSA'; key_size = 4096; key_ops = @('sign', 'verify') } }
     else { @{ kty = 'EC'; crv = 'P-256'; key_ops = @('sign', 'verify') } }
     $response = Invoke-RestMethod -Uri "https://$($reference.vaultName).vault.azure.net/keys/$($reference.keyName)/create?api-version=7.4" `
         -Method POST -Headers @{ Authorization = "Bearer $AccessToken" } -ContentType 'application/json' `
@@ -24,8 +24,8 @@ function New-EntraKeyVaultRegistrationKey {
     if ([string]$response.key.kid -cnotmatch '/keys/[a-zA-Z0-9-]{1,127}/[a-fA-F0-9]{32}$') { throw 'Key Vault did not return a versioned key ID.' }
     if ($SignatureAlgorithm -eq 'RS256') {
         $modulus = [byte[]](ConvertFrom-Base64Url $response.key.n)
-        if (-not 'RSA'.Equals($response.key.kty) -or $modulus.Length -ne 384 -or $modulus[0] -eq 0 -or -not 'AQAB'.Equals($response.key.e)) {
-            throw 'Key Vault did not return an RSA-3072 public key with exponent 65537.'
+        if (-not 'RSA'.Equals($response.key.kty) -or $modulus.Length -ne 512 -or $modulus[0] -eq 0 -or -not 'AQAB'.Equals($response.key.e)) {
+            throw 'Key Vault did not return an RSA-4096 public key with exponent 65537.'
         }
         return [pscustomobject]@{ Modulus = $modulus; keyVault = $stored; AccessToken = $AccessToken; SignatureAlgorithm = 'RS256' }
     }

@@ -7,7 +7,7 @@ Unattended software implementation, not a FIDO-certified authenticator. Native p
 .PARAMETER OutputPath
 New private credential file or an existing output directory. Existing files are refused. If omitted, a new file is created in the current directory after the authenticated identity is resolved.
 .PARAMETER SignatureAlgorithm
-ES256 (P-256, default) or RS256 (RSA-3072).
+ES256 (P-256, default) or RS256 (RSA-4096).
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,
@@ -242,7 +242,7 @@ function New-PasskeyOperationError {
 function New-PasskeyCoseKey {
     param([byte[]]$PublicX, [byte[]]$PublicY, [byte[]]$Modulus)
     if ($null -ne $Modulus) {
-        if ($Modulus.Length -ne 384 -or $Modulus[0] -eq 0) { throw 'RSA-3072 requires a 384-byte unsigned modulus.' }
+        if ($Modulus.Length -ne 512 -or $Modulus[0] -eq 0) { throw 'RSA-4096 requires a 512-byte unsigned modulus.' }
         return [ordered]@{ 1 = 3; 3 = -257; -1 = $Modulus; -2 = [byte[]]@(1,0,1) }
     }
     if ($PublicX.Length -ne 32 -or $PublicY.Length -ne 32) { throw 'EC P-256 coordinates must be 32 bytes.' }
@@ -1128,7 +1128,7 @@ function Invoke-EntraKeyVaultRegistrationVerification {
 function New-SoftwarePasskeyKey {
     param([ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
     # The returned key is caller-owned. Never return this object through ordinary logging.
-    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(3072) }
+    $key = if ($SignatureAlgorithm -eq 'RS256') { [Security.Cryptography.RSA]::Create(4096) }
     else { [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7')) }
     try {
         $public = $key.ExportParameters($false)
@@ -1319,7 +1319,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     prove authenticator presence, verification or hardware assurance. The private credential is
     durably written before submission and retained for reconciliation after uncertain enrollment.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,

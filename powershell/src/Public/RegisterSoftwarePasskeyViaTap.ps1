@@ -8,7 +8,7 @@ function Register-EntraSoftwarePasskeyViaTap {
     before submission and retained for reconciliation after uncertain enrollment. WhatIf causes
     no I/O. Existing files are never overwritten.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$TAP,

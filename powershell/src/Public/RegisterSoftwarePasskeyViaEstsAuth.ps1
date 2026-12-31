@@ -8,7 +8,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     prove authenticator presence, verification or hardware assurance. The private credential is
     durably written before submission and retained for reconciliation after uncertain enrollment.
     .PARAMETER SignatureAlgorithm
-    ES256 (P-256, default) or RS256 (RSA-3072).
+    ES256 (P-256, default) or RS256 (RSA-4096).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][object]$ESTSAuthCookie, [string]$TenantId,
