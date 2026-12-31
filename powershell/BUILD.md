@@ -53,7 +53,7 @@ network, enrollment, file or secret writes.
   Key Vault signing proves fresh authenticator-bound user presence or verification.
   Results explicitly report `UserPresenceVerified=false` and `UserVerificationVerified=false`.
   Entra/Conditional Access policies may reject this flow. There is no automatic OAuth consent.
-- Key Vault registration uses `none` attestation and AT-only flags. Native software enrollment
+- Key Vault registration uses `none` attestation and synthetic UP/UV flags, which Entra requires. Native software enrollment
   retains packed attestation with a synthetic self-signed batch certificate. Graph software registration
   uses `none` attestation and documents its software-generated flags. None of these is a
   hardware-authenticator compliance claim. Premium vault capability does not make `kty=EC` HSM-backed.

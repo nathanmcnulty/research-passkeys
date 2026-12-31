@@ -89,7 +89,7 @@
     The credential private key is protected by Key Vault and never leaves it.
 
     Research-only command. WhatIf performs no authentication, network requests or output writes.
-    Registration uses none attestation with AT-only flags (0x40), without UP or UV claims.
+    Registration uses none attestation with flags 0x45. Entra requires UP and UV; here they are synthetic.
 
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
@@ -1444,8 +1444,9 @@ function New-EntraKeyVaultAttestation {
     $coseBytes = [byte[]](New-CBOREncoded -Value $coseKey)
     $rpHash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($RelyingParty))
     $lengthBytes = [byte[]]@(($CredentialIdBytes.Length -shr 8), ($CredentialIdBytes.Length -band 255))
-    # AT only. A Key Vault key is not evidence of authenticator-bound UP or UV.
-    $authData = [byte[]]($rpHash + [byte[]]@(0x40, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
+    # Entra refuses registration unless UP, UV and AT are all set. The UP and UV bits are
+    # synthetic: a Key Vault key is not evidence of authenticator-bound UP or UV.
+    $authData = [byte[]]($rpHash + [byte[]]@(0x45, 0, 0, 0, 0) + [byte[]]::new(16) + $lengthBytes + $CredentialIdBytes + $coseBytes)
     $clientData = [ordered]@{
         type = 'webauthn.create'
         challenge = ConvertTo-Base64Url -Bytes ([System.Text.Encoding]::UTF8.GetBytes($ServerChallenge))
@@ -1511,7 +1512,7 @@ function Register-EntraKeyVaultPasskeyViaEstsAuth {
     private key stored in Azure Key Vault.
 .DESCRIPTION
     Explicit research command. Supports WhatIf without authentication, network or output writes.
-    Generates none attestation with AT-only flags. It does not establish authenticator-bound UP/UV.
+    Generates none attestation with synthetic UP/UV flags. It does not establish authenticator-bound UP/UV.
     Unattended software implementation, not a FIDO-certified authenticator or evidence of hardware assurance.
     Returns the confirmed credential record after writing its public Key Vault reference.
 .PARAMETER SignatureAlgorithm

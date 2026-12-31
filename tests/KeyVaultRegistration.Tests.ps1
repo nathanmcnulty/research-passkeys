@@ -55,10 +55,10 @@ Describe 'Key Vault registration source contracts' {
         Should -Invoke Register-EntraKeyVaultPasskeyViaTap -Times 1 -ParameterFilter { $DisplayName -eq '' }
     }
 
-    It 'preserves none attestation with AT-only flags and explicit challenge encoding' {
+    It 'preserves none attestation with synthetic UP/UV flags and explicit challenge encoding' {
         $credentialBytes = [byte[]](65..96)
         $a = New-EntraKeyVaultAttestation -PublicX $x -PublicY $y -ServerChallenge 'offline-challenge' -CredentialIdBytes $credentialBytes
-        $a.AuthenticatorData[32] | Should -Be 0x40
+        $a.AuthenticatorData[32] | Should -Be 0x45
         @($a.AuthenticatorData[33..36] | Where-Object { $_ -ne 0 }).Count | Should -Be 0
         $client = [Text.Encoding]::UTF8.GetString((ConvertFrom-Base64Url $a.ClientDataJson)) | ConvertFrom-Json
         $client.type | Should -Be 'webauthn.create'
@@ -95,7 +95,7 @@ Describe 'Key creation and immutable registration references' {
             $create.kty -ceq 'RSA' -and $create.key_size -eq 3072 -and ($create.key_ops -join ',') -ceq 'sign,verify' -and -not $create.crv
         }
         $a = New-EntraKeyVaultAttestation -Modulus $key.Modulus -ServerChallenge offline
-        $a.AuthenticatorData[32] | Should -Be 0x40
+        $a.AuthenticatorData[32] | Should -Be 0x45
         [Convert]::ToHexString($a.AuthenticatorData[87..($a.AuthenticatorData.Length-1)]) | Should -BeExactly ('A401030339010020590180' + [Convert]::ToHexString($n) + '2143010001')
     }
     It 'rejects invalid RSA key replies' -ForEach @(

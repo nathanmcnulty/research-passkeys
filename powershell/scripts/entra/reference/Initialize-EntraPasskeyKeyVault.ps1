@@ -93,7 +93,7 @@
     This is intentional to protect against insider threats and accidental deletion.
 
     Research-only command. WhatIf performs no authentication, network requests or output writes.
-    Registration uses none attestation with AT-only flags (0x40), without UP or UV claims.
+    Registration uses none attestation with flags 0x45. Entra requires UP and UV; here they are synthetic.
     Initialization may grant app permissions and create a client secret unless those steps are skipped.
     Client-secret creation requires -PassThru; otherwise use -SkipSecret or -SkipServicePrincipal.
     Capture the returned configuration and store the secret securely; it cannot be retrieved again.
