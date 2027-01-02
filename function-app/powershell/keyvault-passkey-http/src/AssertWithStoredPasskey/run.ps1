@@ -25,15 +25,17 @@ try {
     if ($clientDataHash.Length -ne 32) { throw [System.ArgumentException]::new('clientDataHash must contain exactly 32 bytes.') }
 
     $configuration = Get-PasskeyFunctionConfiguration
-    $record = Get-PasskeyCatalogRecord -Configuration $configuration -RecordId $recordId
-    if ($null -eq $record) {
+    $entity = Get-PasskeyCatalogRecord -Configuration $configuration -RecordId $recordId -IncludeETag
+    if ($null -eq $entity) {
         Push-OutputBinding -Name Response -Value (New-JsonHttpResponse -StatusCode ([HttpStatusCode]::NotFound) -NoStore -Body @{success=$false;error='Passkey was not found.'})
         return
     }
+    $record = $entity.Record
+    $etag = [string]$entity.ETag
     Assert-PasskeyRecordOwner -Record $record -Caller (Get-PasskeyCallerIdentity -Request $Request)
     if ([string]$record.status -ne 'active') { throw [System.ArgumentException]::new('Passkey is not active.') }
     if ([string]$record.rpId -cne $rpId) { throw [System.UnauthorizedAccessException]::new('The requested RP ID does not match this passkey.') }
-    $algorithm = if ($record.PSObject.Properties['signatureAlgorithm'] -and -not [string]::IsNullOrEmpty([string]$record.signatureAlgorithm)) { [string]$record.signatureAlgorithm } else { 'ES256' }
+    $algorithm = if ($record.ContainsKey('signatureAlgorithm') -and -not [string]::IsNullOrWhiteSpace([string]$record.signatureAlgorithm)) { [string]$record.signatureAlgorithm } else { 'ES256' }
     if (-not ('ES256'.Equals($algorithm) -or 'RS256'.Equals($algorithm))) {
         throw [System.ArgumentException]::new('Unsupported signatureAlgorithm on stored passkey.')
     }
@@ -81,7 +83,7 @@ try {
 
     $record.signCount = $signCount
     $record.updatedAt = [DateTimeOffset]::UtcNow.ToString('o')
-    Update-PasskeyCatalogRecord -Record $record -Configuration $configuration
+    Update-PasskeyCatalogRecord -Record $record -Configuration $configuration -ETag $etag
     $responseBody = [ordered]@{
         success=$true;recordId=$recordId;signCount=$signCount
         userPresent=$userPresent;userVerified=$userVerified

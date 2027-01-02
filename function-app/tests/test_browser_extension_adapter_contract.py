@@ -84,6 +84,11 @@ class BrowserExtensionAdapterContractTests(unittest.TestCase):
         self.assertIn("$userVerified = $true", powershell)
         self.assertIn("Write-Warning $warningText", powershell)
         self.assertIn("-NoStore", powershell)
+        self.assertIn("-IncludeETag", powershell)
+        self.assertIn("$record = $entity.Record", powershell)
+        self.assertIn("$etag = [string]$entity.ETag", powershell)
+        self.assertIn("-ETag $etag", powershell)
+        self.assertIn("$record.ContainsKey('signatureAlgorithm')", powershell)
 
     def test_software_registrations_do_not_claim_authenticator_provenance(self):
         sources = [
