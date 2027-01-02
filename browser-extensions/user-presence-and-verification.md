@@ -1,15 +1,35 @@
-# Browser User Presence and Verification Decision
+# User Presence and Verification
 
-Status: accepted research guidance, 2026-08-11
+## The flags are the caller's choice
 
-## Decision
+These tools set the user present (UP) and user verified (UV) bits in software. Nothing checks that a
+person was present or verified. The bits can be left out to test how a relying party reacts.
 
-Browser page activation, extension unlock, Entra sign-in, and a browser-local PIN must not be treated as automatic WebAuthn user presence or user verification.
+| Tool | Sent by default | To change it |
+| --- | --- | --- |
+| PowerShell, Entra and Okta | UP and UV (with warning) | `-OmitUserPresence`, `-OmitUserVerification` |
+| Python library | UP and UV (with warning) | `user_present=False`, `user_verified=False` |
+| Python samples | UP and UV (with warning) | `--omit-user-presence`, `--omit-user-verification` |
+| Function App `POST /api/passkeys/{recordId}/assert` | UP and UV (with warning) | JSON body `"userPresent": false`, `"userVerified": false` |
+| Maintained browser extension, after the pinned snapshot | UP and UV (with warning) | two checkboxes in Configuration |
 
-- UP requires a fresh, trusted extension- or native-owned approval for the specific create/get ceremony.
-- UV remains unsupported until a native companion performs Windows Hello or equivalent local verification and binds proof to that exact ceremony.
-- a broker must not trust client-supplied `userPresent` or `userVerified` booleans.
-- the authenticator component that authorizes the operation owns construction of authenticator data and sets flags only from verified internal state.
+Entra refuses a passkey registration or sign-in unless both bits are set. PowerShell login results report
+`UserPresenceVerified=false` and `UserVerificationVerified=false` whichever bits are sent.
+
+The extension still asks for approval on every create and get, shows which bits it will send, and warns
+whenever UV is sent without a separate local verifier.
+
+## Rules for a shared broker
+
+For research and side-by-side demonstrations, the Function App `AssertWithStoredPasskey` route
+(`POST /api/passkeys/{recordId}/assert`) defaults to UP and UV with a warning and allows an integrating
+caller (such as a browser extension or test agent) to pass explicit `userPresent` and `userVerified`
+booleans.
+
+For a production multi-caller broker, these rules still apply:
+
+- it must not trust client-supplied `userPresent` or `userVerified` booleans.
+- the component that authorizes the operation builds the authenticator data and sets the bits from verified internal state.
 
 ## Reusable work
 
@@ -22,11 +42,9 @@ The historical implementation must not be copied unchanged because it:
 - described the browser PIN as real UV.
 - allowed the broker prototype to consume a client-supplied `userVerified` Boolean.
 
-## Canonical implementation
+## Pinned extension
 
-The maintained implementation lives in `C:\GitHub\key-vault-passkey-provider\src\browser-extension`. The research repository should hold decisions, contracts, and comparative experiments rather than a second source copy.
-
-Current canonical behavior:
+The [pinned snapshot](upstream-provider.lock.json) of `key-vault-passkey-provider/src/browser-extension` behaves as follows.
 
 - a fresh extension-owned approval is required before UP is set.
 - approval state is short-lived, one-time, and bound in the background worker to the ceremony, RP, origin, top origin, and selected account.

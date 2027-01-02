@@ -5,7 +5,7 @@ function ConvertTo-PEMPrivateKey {
     )
 
     # Check if it's already in PEM format
-    if ($PrivateKey.Trim() -match "^-----BEGIN PRIVATE KEY-----") {
+    if ($PrivateKey.Trim() -match "^-----BEGIN (RSA )?PRIVATE KEY-----") {
         return $PrivateKey
     }
 

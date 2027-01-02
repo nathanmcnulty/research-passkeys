@@ -2,7 +2,7 @@ function Register-EntraSoftwarePasskey {
     <# .SYNOPSIS
     Register a research software passkey using Graph application permissions and none attestation.
     .DESCRIPTION
-    Supports local P-256 keys or a Key Vault reference. Unattended software implementation,
+    Supports local keys or a Key Vault reference. Unattended software implementation,
     not a FIDO-certified authenticator. Synthetic UP/UV claims do not establish authenticator
     presence, verification or hardware assurance. Graph uses none attestation.
     The credential record is durably saved before enrollment and retained after a write attempt
@@ -10,6 +10,12 @@ function Register-EntraSoftwarePasskey {
     WhatIf performs local parameter validation only. Explicit PassThru forwards application configuration
     with ClientSecret kept as SecureString, never plaintext.
     Unix output is created mode 0600; Windows inherits directory ACLs and requires a private output directory.
+    .PARAMETER SignatureAlgorithm
+    ES256 (P-256, default) or RS256 (RSA-4096).
+    .PARAMETER OmitUserPresence
+    Leaves out the UP bit (0x01). Entra refuses registration without it.
+    .PARAMETER OmitUserVerification
+    Leaves out the UV bit (0x04). Entra refuses registration without it.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ClientSecret', SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(ValueFromPipeline)][pscustomobject]$ConfigFromPipeline,
@@ -19,7 +25,9 @@ function Register-EntraSoftwarePasskey {
         [Parameter(ParameterSetName = 'Certificate')][string]$ClientCertificatePath,
         [Parameter(ParameterSetName = 'Certificate')][securestring]$ClientCertificatePassword,
         [Parameter(ParameterSetName = 'ManagedIdentity')][switch]$UseManagedIdentity,
-        [string]$OutputPath, [switch]$UseKeyVault, [string]$KeyVaultName, [string]$TenantId, [switch]$PassThru)
+        [string]$OutputPath, [switch]$UseKeyVault, [string]$KeyVaultName, [string]$TenantId, [switch]$PassThru,
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     process {
         $configuration = Resolve-EntraSoftwareConfiguration -Parameters (@{} + $PSBoundParameters) `
             -ConfigFromPipeline $ConfigFromPipeline -ParameterSetName $PSCmdlet.ParameterSetName
@@ -34,7 +42,8 @@ function Register-EntraSoftwarePasskey {
         try {
             $path = Resolve-EntraSoftwareOutputPath -OutputPath $OutputPath -UserPrincipalName $UserUpn -DisplayName $DisplayName
             $stream = Open-EntraSoftwareCredentialOutput -OutputPath $path
-            $result = Invoke-EntraSoftwareGraphRegistration -UserUpn $UserUpn -DisplayName $DisplayName `
+            $result = Invoke-EntraSoftwareGraphRegistration -UserUpn $UserUpn -DisplayName $DisplayName -SignatureAlgorithm $SignatureAlgorithm `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification `
                 -Authentication (Get-EntraSoftwareAuthenticationParameters $configuration) `
                 -UseKeyVault:$configuration.UseKeyVault -KeyVaultName $configuration.KeyVaultName `
                 -Context $context -CredentialOutputStream $stream -CredentialOutputPath $path

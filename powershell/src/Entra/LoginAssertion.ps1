@@ -12,9 +12,12 @@ function New-EntraPasskeyAssertion {
     param([Parameter(Mandatory)][hashtable]$Context)
     # Legacy software compatibility: these UP/UV bits are synthesized claims.
     # Local/KV signing does not establish fresh authenticator-bound user presence or verification.
-    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags 0x05
+    $flags=0x05
+    if ($Context.OmitUserPresence) { $flags=$flags -band -bnot 0x01 }
+    if ($Context.OmitUserVerification) { $flags=$flags -band -bnot 0x04 }
+    $authData=New-FidoAuthenticatorData -RpId $Context.RpId -SignCount $Context.SignCount -Flags $flags
     $challenge=ConvertTo-Base64Url ([System.Text.Encoding]::ASCII.GetBytes($Context.InitialState.sFidoChallenge))
-    $args=@{Challenge=$challenge;Origin=$Context.Origin;AuthDataBytes=$authData}
+    $args=@{Challenge=$challenge;Origin=$Context.Origin;AuthDataBytes=$authData;SignatureAlgorithm=$Context.SignatureAlgorithm ?? 'ES256'}
     if ($Context.KeyVaultInfo) { $args.KeyVaultInfo=$Context.KeyVaultInfo;$args.KeyVaultToken=$Context.KeyVaultToken }
     else { $args.PrivateKeyPem=$Context.PrivateKeyPem }
     try { $crypto=New-FidoSignature @args } catch { throw 'FIDO assertion generation failed; details suppressed.' }
@@ -42,7 +45,8 @@ function Submit-EntraPasskeyAssertion {
         lmcCanary=$verified.sCrossDomainCanary;hpgrequestid=$verified.sessionId;ctx=$verified.sCtx
         canary=$verified.canary;flowToken=$verified.sFT
     }
-    $first=Invoke-EntraLoginWebRequest -Context $Context -Uri 'https://login.microsoftonline.com/common/login' -Method Post -Body $payload
+    $first=Invoke-EntraLoginWebRequest -Context $Context -Uri 'https://login.microsoftonline.com/common/login' -Method Post -Body $payload -AssertionRedirectUri $Context.RedirectUri
+    if ($first.AssertionComplete) { $Context.PageState=@{};return }
     $firstState=Read-EntraLoginPage -Response $first
     # A policy/consent page must be handled or refused before a second submission.
     if ($firstState.pgid) { $Context.PageState=$firstState;return }

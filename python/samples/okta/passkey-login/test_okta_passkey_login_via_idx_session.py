@@ -17,6 +17,7 @@ if str(OKTA_ROOT) not in sys.path:
 
 from okta_common import (  # noqa: E402
     USER_AGENT,
+    authenticator_flags,
     credential_values,
     get_key_vault_token,
     load_record,
@@ -54,6 +55,8 @@ def main() -> int:
     parser.add_argument("--relying-party")
     parser.add_argument("--keyvault-access-token")
     parser.add_argument("--sign-count", type=int, default=0)
+    parser.add_argument("--omit-user-presence", action="store_true", help="Leave out the UP bit (0x01).")
+    parser.add_argument("--omit-user-verification", action="store_true", help="Leave out the UV bit (0x04).")
     args = parser.parse_args()
     if args.sign_count < 0 or args.sign_count > 2**32 - 1:
         parser.error("--sign-count must be between 0 and 4294967295")
@@ -87,10 +90,10 @@ def main() -> int:
         "User-Agent": USER_AGENT,
     }
     rp_hash = hashlib.sha256(relying_party.encode("utf-8")).digest()
-    raise RuntimeError(
-        "Software-backed assertions are disabled because this process cannot prove fresh user presence or verification."
+    flags = authenticator_flags(
+        user_present=not args.omit_user_presence, user_verified=not args.omit_user_verification
     )
-    auth_data = rp_hash + bytes([0x00]) + args.sign_count.to_bytes(4, "big")
+    auth_data = rp_hash + flags + args.sign_count.to_bytes(4, "big")
     client_data = json.dumps(
         {"type": "webauthn.get", "challenge": args.challenge, "origin": origin, "crossOrigin": False},
         separators=(",", ":"),

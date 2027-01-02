@@ -15,6 +15,7 @@ if str(OKTA_ROOT) not in sys.path:
 
 from okta_common import (  # noqa: E402
     USER_AGENT,
+    authenticator_flags,
     b64url_decode,
     b64url_encode,
     create_key,
@@ -62,6 +63,8 @@ def main() -> int:
     parser.add_argument("--keyvault-access-token")
     parser.add_argument("--output-path")
     parser.add_argument("--transport", choices=("usb", "internal"), default="usb")
+    parser.add_argument("--omit-user-presence", action="store_true", help="Leave out the UP bit (0x01).")
+    parser.add_argument("--omit-user-verification", action="store_true", help="Leave out the UV bit (0x04).")
     args = parser.parse_args()
     if cbor2 is None:
         raise RuntimeError("This registration sample requires cbor2; install the canonical Python library dependencies first.")
@@ -97,7 +100,10 @@ def main() -> int:
     public_y = b64url_decode(key["y"])
     cose_key = {1: 2, 3: -7, -1: 1, -2: public_x, -3: public_y}
     rp_hash = __import__("hashlib").sha256(rp_id.encode("utf-8")).digest()
-    auth_data = rp_hash + bytes([0x40]) + bytes(4) + bytes(16) + len(credential_id_bytes).to_bytes(2, "big") + credential_id_bytes + cbor2.dumps(cose_key)
+    flags = authenticator_flags(
+        user_present=not args.omit_user_presence, user_verified=not args.omit_user_verification, attested=True
+    )
+    auth_data = rp_hash + flags + bytes(4) + bytes(16) + len(credential_id_bytes).to_bytes(2, "big") + credential_id_bytes + cbor2.dumps(cose_key)
     client_data = json.dumps({"type": "webauthn.create", "challenge": activation["challenge"], "origin": origin, "crossOrigin": False}, separators=(",", ":")).encode("utf-8")
     attestation = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
     completion = idx_post(

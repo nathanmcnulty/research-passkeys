@@ -86,6 +86,8 @@ function Resolve-EntraLoginContext {
         UserPrincipalName=$user;UserHandle=$handle;CredentialId=$id;RpId=$rp;Origin=$origin
         AuthUrl=$builder.Uri.AbsoluteUri;ConfirmApplication=$ConfirmApplication;ExpectedClientId=$ExpectedClientId
         KeyVaultInfo=$kvInfo;KeyVaultToken=$token;PrivateKeyPem=$privatePem
+        OmitUserPresence=[bool]$inputValues.OmitUserPresence;OmitUserVerification=[bool]$inputValues.OmitUserVerification
+        SignatureAlgorithm=$keyData.signatureAlgorithm ?? 'ES256';RedirectUri=$query.Get('redirect_uri')
         SignCount=[uint32]($keyData.signCount ?? $keyData.counter ?? 0);Session=$session;Proxy=$inputValues.Proxy
     }
 }

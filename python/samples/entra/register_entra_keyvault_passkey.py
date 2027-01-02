@@ -57,6 +57,8 @@ def main() -> int:
     parser.add_argument("--display-name", default="Software Passkey")
     parser.add_argument("--keyvault-key-name")
     parser.add_argument("--output-path")
+    parser.add_argument("--omit-user-presence", action="store_true", help="Leave out the UP bit (0x01). Entra refuses registration without it.")
+    parser.add_argument("--omit-user-verification", action="store_true", help="Leave out the UV bit (0x04). Entra refuses registration without it.")
 
     subparsers = parser.add_subparsers(dest="mode", required=True)
 
@@ -77,6 +79,8 @@ def main() -> int:
                 tap=args.tap,
                 display_name=args.display_name,
                 key_vault_key_name=args.keyvault_key_name,
+                user_present=not args.omit_user_presence,
+                user_verified=not args.omit_user_verification,
             )
         else:
             credential = register_passkey_via_ests_auth(
@@ -85,6 +89,8 @@ def main() -> int:
                 ests_auth_cookie=args.ests_auth,
                 display_name=args.display_name,
                 key_vault_key_name=args.keyvault_key_name,
+                user_present=not args.omit_user_presence,
+                user_verified=not args.omit_user_verification,
             )
     except (PasskeyValidationError, PasskeySecurityError) as exc:
         print(json.dumps({"success": False, "error": str(exc)}, separators=(",", ":")))

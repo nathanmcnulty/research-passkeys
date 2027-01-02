@@ -52,6 +52,8 @@ def main() -> int:
     parser.add_argument("--client-id", default=DEFAULT_CLIENT_ID)
     parser.add_argument("--redirect-uri")
     parser.add_argument("--sign-count", type=int, default=1)
+    parser.add_argument("--omit-user-presence", action="store_true", help="Leave out the UP bit (0x01).")
+    parser.add_argument("--omit-user-verification", action="store_true", help="Leave out the UV bit (0x04).")
     args = parser.parse_args()
     if args.sign_count < 1 or args.sign_count > 2**32 - 1:
         parser.error("--sign-count must be between 1 and 4294967295")
@@ -159,6 +161,8 @@ def main() -> int:
         key_values=credential,
         session=session,
         access_token=access_token,
+        user_present=not args.omit_user_presence,
+        user_verified=not args.omit_user_verification,
     )
     answer = remediation(selected, "challenge-authenticator")
     if not answer:

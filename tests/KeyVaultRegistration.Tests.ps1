@@ -55,10 +55,26 @@ Describe 'Key Vault registration source contracts' {
         Should -Invoke Register-EntraKeyVaultPasskeyViaTap -Times 1 -ParameterFilter { $DisplayName -eq '' }
     }
 
-    It 'preserves none attestation with AT-only flags and explicit challenge encoding' {
+    It 'clears only the omitted flags <Cleared>' -ForEach @(
+        @{ Omit=@{}; Cleared=0x00 }
+        @{ Omit=@{OmitUserPresence=$true}; Cleared=0x01 }
+        @{ Omit=@{OmitUserVerification=$true}; Cleared=0x04 }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Cleared=0x05 }
+    ) {
+        $a = New-EntraKeyVaultAttestation -PublicX $x -PublicY $y -ServerChallenge offline @Omit
+        $a.AuthenticatorData[32] | Should -Be (0x45 - $Cleared)
+    }
+
+    It 'forwards the omitted flags from the curated command' {
+        Mock Register-EntraKeyVaultPasskeyViaTap {}
+        Register-EntraKeyVaultPasskey -TAP synthetic -UserPrincipalName offline@example.test -KeyVaultName offline-vault -OmitUserVerification -Confirm:$false
+        Should -Invoke Register-EntraKeyVaultPasskeyViaTap -Exactly -Times 1 -ParameterFilter { $OmitUserVerification -and -not $OmitUserPresence }
+    }
+
+    It 'preserves none attestation with synthetic UP/UV flags and explicit challenge encoding' {
         $credentialBytes = [byte[]](65..96)
         $a = New-EntraKeyVaultAttestation -PublicX $x -PublicY $y -ServerChallenge 'offline-challenge' -CredentialIdBytes $credentialBytes
-        $a.AuthenticatorData[32] | Should -Be 0x40
+        $a.AuthenticatorData[32] | Should -Be 0x45
         @($a.AuthenticatorData[33..36] | Where-Object { $_ -ne 0 }).Count | Should -Be 0
         $client = [Text.Encoding]::UTF8.GetString((ConvertFrom-Base64Url $a.ClientDataJson)) | ConvertFrom-Json
         $client.type | Should -Be 'webauthn.create'
@@ -85,6 +101,27 @@ Describe 'Key creation and immutable registration references' {
     It 'rejects a mismatched response host or key name' {
         Mock Invoke-RestMethod { @{ key = @{ kid = "https://other-vault.vault.azure.net/keys/offline-key/$version"; kty='EC';crv='P-256';x=ConvertTo-Base64Url $x;y=ConvertTo-Base64Url $y } } }
         { New-EntraKeyVaultRegistrationKey -VaultName 'offline-vault' -KeyName 'offline-key' -UserPrincipalName 'offline@example.test' -AccessToken 'synthetic' } | Should -Throw
+    }
+    It 'requests sign and verify for RSA-4096 and encodes the returned modulus in none attestation' {
+        $n = [byte[]](@(0xC1) + [byte[]]::new(510) + @(0x03))
+        Mock Invoke-RestMethod { @{ key = @{ kid="https://offline-vault.vault.azure.net/keys/offline-key/$version"; kty='RSA'; n=ConvertTo-Base64Url $n; e='AQAB' } } }
+        $key = New-EntraKeyVaultRegistrationKey -VaultName offline-vault -KeyName offline-key -UserPrincipalName offline@example.test -AccessToken synthetic -SignatureAlgorithm RS256
+        Should -Invoke Invoke-RestMethod -Exactly -Times 1 -ParameterFilter {
+            $create = $Body | ConvertFrom-Json
+            $create.kty -ceq 'RSA' -and $create.key_size -eq 4096 -and ($create.key_ops -join ',') -ceq 'sign,verify' -and -not $create.crv
+        }
+        $a = New-EntraKeyVaultAttestation -Modulus $key.Modulus -ServerChallenge offline
+        $a.AuthenticatorData[32] | Should -Be 0x45
+        [Convert]::ToHexString($a.AuthenticatorData[87..($a.AuthenticatorData.Length-1)]) | Should -BeExactly ('A401030339010020590200' + [Convert]::ToHexString($n) + '2143010001')
+    }
+    It 'rejects invalid RSA key replies' -ForEach @(
+        @{ Field='kty'; Value='EC' }, @{ Field='n'; Value=('w' * 684) },
+        @{ Field='n'; Value=('A' * 683) }, @{ Field='e'; Value='Aw' }
+    ) {
+        $reply = @{ kid="https://offline-vault.vault.azure.net/keys/offline-key/$version"; kty='RSA'; n=('w' * 683); e='AQAB' }
+        $reply[$Field] = $Value
+        Mock Invoke-RestMethod { @{ key=$reply } }
+        { New-EntraKeyVaultRegistrationKey -VaultName offline-vault -KeyName offline-key -UserPrincipalName offline@example.test -AccessToken synthetic -SignatureAlgorithm RS256 } | Should -Throw '*RSA-4096*'
     }
     It 'rejects a missing or unversioned returned key ID' {
         foreach ($id in @('', 'https://offline-vault.vault.azure.net/keys/offline-key')) {

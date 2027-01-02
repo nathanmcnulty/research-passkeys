@@ -27,7 +27,7 @@ change caller defaults or leave credentials in global variables.
 
 The public commands are:
 
-- `Invoke-EntraPasskeyLogin`: local P-256 or versioned Key Vault signing
+- `Invoke-EntraPasskeyLogin`: local or versioned Key Vault signing (ES256 or RS256)
 - `Get-EntraPasskeyAccessToken`: passkey authentication followed by OAuth2 PKCE access-token exchange
 - `Get-EntraPasskeyAccessTokenViaDeviceCode`: passkey authentication completing an Entra device code flow to acquire an access token
 - `Get-AzureResourcePimEligibility`: discovers and validates eligible Azure resource roles and schedule IDs via ARM Authorization APIs (`2020-10-01`)
@@ -53,7 +53,9 @@ network, enrollment, file or secret writes.
   Key Vault signing proves fresh authenticator-bound user presence or verification.
   Results explicitly report `UserPresenceVerified=false` and `UserVerificationVerified=false`.
   Entra/Conditional Access policies may reject this flow. There is no automatic OAuth consent.
-- Key Vault registration uses `none` attestation and AT-only flags. Native software enrollment
+- `-OmitUserPresence` and `-OmitUserVerification` on the login, token and registration commands leave out
+  the UP or UV bit for testing. Both are sent by default, and Entra refuses registration and sign-in without them.
+- Key Vault registration uses `none` attestation and synthetic UP/UV flags, which Entra requires. Native software enrollment
   retains packed attestation with a synthetic self-signed batch certificate. Graph software registration
   uses `none` attestation and documents its software-generated flags. None of these is a
   hardware-authenticator compliance claim. Premium vault capability does not make `kty=EC` HSM-backed.

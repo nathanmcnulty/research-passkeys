@@ -1,5 +1,6 @@
 function Get-EntraSoftwareGraphCreationOptions {
-    param([Parameter(Mandatory)][string]$UserUpn, [Parameter(Mandatory)][string]$AccessToken)
+    param([Parameter(Mandatory)][string]$UserUpn, [Parameter(Mandatory)][string]$AccessToken,
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256')
     $user = [uri]::EscapeDataString($UserUpn)
     $response = Invoke-RestMethod -Uri "https://graph.microsoft.com/beta/users/$user/authentication/fido2Methods/creationOptions(challengeTimeoutInMinutes=10)" `
         -Headers @{ Authorization = "Bearer $AccessToken" } -MaximumRedirection 0 -ConnectionTimeoutSeconds 60 -OperationTimeoutSeconds 60 -Verbose:$false -Debug:$false -ErrorAction Stop
@@ -12,8 +13,8 @@ function Get-EntraSoftwareGraphCreationOptions {
             throw 'Graph creation options contain noncanonical challenge or user handle.'
         }
     }
-    $algorithms = @($response.publicKey.pubKeyCredParams.alg)
-    if ($algorithms.Count -gt 0 -and $algorithms -notcontains -7) { throw 'Graph creation options do not permit ES256.' }
+    $algorithm = if ($SignatureAlgorithm -eq 'RS256') { -257 } else { -7 }
+    if ($response.publicKey.pubKeyCredParams.alg -notcontains $algorithm) { throw "Graph creation options do not permit $SignatureAlgorithm." }
     return $response.publicKey
 }
 
@@ -37,7 +38,9 @@ function Invoke-EntraSoftwareGraphRegistration {
     param([Parameter(Mandatory)][string]$UserUpn, [Parameter(Mandatory)][string]$DisplayName,
         [Parameter(Mandatory)][hashtable]$Authentication, [switch]$UseKeyVault, [string]$KeyVaultName,
         [Parameter(Mandatory)]$Context, [Parameter(Mandatory)][IO.FileStream]$CredentialOutputStream,
-        [Parameter(Mandatory)][string]$CredentialOutputPath)
+        [Parameter(Mandatory)][string]$CredentialOutputPath,
+        [ValidateSet('ES256','RS256')][string]$SignatureAlgorithm = 'ES256',
+        [switch]$OmitUserPresence, [switch]$OmitUserVerification)
     $provider = $null; $graphToken = $null; $vaultToken = $null
     try {
         $Context.Stage = 'SessionAuthorization'
@@ -45,13 +48,14 @@ function Invoke-EntraSoftwareGraphRegistration {
         $Authentication.TenantId = $tenant
         $graphToken = Get-EntraSoftwareApplicationToken -Scope 'https://graph.microsoft.com/.default' @Authentication
         $Context.Stage = 'RegistrationOptions'
-        $options = Get-EntraSoftwareGraphCreationOptions -UserUpn $UserUpn -AccessToken $graphToken
+        $options = Get-EntraSoftwareGraphCreationOptions -UserUpn $UserUpn -AccessToken $graphToken -SignatureAlgorithm $SignatureAlgorithm
         $Context.Stage = 'Attestation'
         if ($UseKeyVault) {
             $vaultToken = Get-EntraSoftwareApplicationToken -Scope 'https://vault.azure.net/.default' @Authentication
-            $provider = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -UserPrincipalName $UserUpn -AccessToken $vaultToken
-        } else { $provider = New-SoftwarePasskeyKey }
-        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None
+            $provider = New-EntraKeyVaultRegistrationKey -VaultName $KeyVaultName -UserPrincipalName $UserUpn -AccessToken $vaultToken -SignatureAlgorithm $SignatureAlgorithm
+        } else { $provider = New-SoftwarePasskeyKey -SignatureAlgorithm $SignatureAlgorithm }
+        $attestation = New-EntraSoftwareAttestation -Provider $provider -Challenge $options.challenge -Format None `
+            -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $Context.Stage = 'CredentialPersistence'
         $record = New-EntraSoftwareCredentialRecord -Provider $provider -Attestation $attestation -UserHandle $options.user.id -UserPrincipalName $options.user.name -DisplayName $DisplayName
         $Context.RecoveryOutputPath = $CredentialOutputPath

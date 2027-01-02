@@ -658,7 +658,7 @@ function Invoke-EntraPasskeyLoginForSession {
         'CredentialFromPipeline', 'KeyFilePath', 'UserPrincipalName', 'UserHandle',
         'CredentialIdentifier', 'PrivateKey', 'RelyingParty', 'UserAgent', 'Proxy',
         'KeyVaultName', 'KeyVaultKeyName', 'KeyVaultAccessToken', 'KeyVaultClientId',
-        'KeyVaultClientSecret', 'KeyVaultTenantId'
+        'KeyVaultClientSecret', 'KeyVaultTenantId', 'OmitUserPresence', 'OmitUserVerification'
     )) {
         if ($BoundParameters.ContainsKey($name)) {
             $loginParams[$name] = $BoundParameters[$name]

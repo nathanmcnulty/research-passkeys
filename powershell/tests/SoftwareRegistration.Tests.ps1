@@ -134,6 +134,28 @@ Describe 'Software attestation and provider lifecycle' {
         $data = New-EntraSoftwareAuthenticatorData -RpId 'login.microsoft.com' -CredentialId ([byte[]]::new(32)) -PublicX $script:Key.PublicX -PublicY $script:Key.PublicY
         $data[32] | Should -Be 0x45
     }
+    It 'encodes the RSA credential independently of the packed batch certificate' {
+        $provider = New-SoftwarePasskeyKey -SignatureAlgorithm RS256
+        try {
+            $provider.Key.KeySize | Should -Be 4096
+            $public = $provider.Key.ExportParameters($false)
+            $null = New-EntraSoftwareAttestation -Provider $provider -Challenge synthetic -Format Packed
+            $script:EncodedAttestation.attStmt.alg | Should -Be -7
+            $data = $script:EncodedAttestation.authData
+            [Convert]::ToHexString($data[87..($data.Length-1)]) | Should -BeExactly ('A401030339010020590200' + [Convert]::ToHexString($public.Modulus) + '2143010001')
+        } finally { Clear-SoftwarePasskeyKey $provider }
+    }
+    It 'clears only the omitted flags <Cleared>' -ForEach @(
+        @{ Omit=@{}; Cleared=0x00 }
+        @{ Omit=@{OmitUserPresence=$true}; Cleared=0x01 }
+        @{ Omit=@{OmitUserVerification=$true}; Cleared=0x04 }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Cleared=0x05 }
+    ) {
+        $null = New-EntraSoftwareAttestation -Provider $script:Key -Challenge AQID @Omit
+        $script:EncodedAttestation.authData[32] | Should -Be (0x5D - $Cleared)
+        $null = New-EntraSoftwareAttestation -Provider $script:Key -Challenge synthetic -Format Packed @Omit
+        $script:EncodedAttestation.authData[32] | Should -Be (0x45 - $Cleared)
+    }
     It 'disposes the key and clears the export representation' {
         $provider = New-SoftwarePasskeyKey
         Clear-SoftwarePasskeyKey $provider

@@ -23,6 +23,8 @@ def main() -> int:
     parser.add_argument("--keyvault-client-secret")
     parser.add_argument("--keyvault-tenant-id")
     parser.add_argument("--auth-url")
+    parser.add_argument("--omit-user-presence", action="store_true", help="Leave out the UP bit (0x01). Entra refuses the sign-in without it.")
+    parser.add_argument("--omit-user-verification", action="store_true", help="Leave out the UV bit (0x04). Entra refuses the sign-in without it.")
     parser.add_argument("--debug", action="store_true", help="Print safe HTTP/page/cookie diagnostics to stderr.")
     parser.add_argument("--show-cookie", action="store_true", help="Explicitly include the ESTSAUTH cookie in stdout output.")
     args = parser.parse_args()
@@ -40,6 +42,8 @@ def main() -> int:
         key_vault_tenant_id=args.keyvault_tenant_id,
         auth_url=args.auth_url or None or "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?response_type=code&redirect_uri=msauth.com.msauth.unsignedapp://auth&scope=https://graph.microsoft.com/.default&client_id=04b07795-8ddb-461a-bbee-02f9e1bf7b46",
         debug=args.debug,
+        user_present=not args.omit_user_presence,
+        user_verified=not args.omit_user_verification,
     )
 
     print(
