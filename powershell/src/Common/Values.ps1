@@ -54,8 +54,20 @@ function Get-HttpErrorMessage {
     return 'Request failed; server details suppressed.'
 }
 
+function Get-PasskeySoftwareWarningMessage {
+    param([switch]$OmitUserPresence, [switch]$OmitUserVerification)
+    $flagNames = @()
+    if (-not $OmitUserPresence) { $flagNames += 'UP' }
+    if (-not $OmitUserVerification) { $flagNames += 'UV' }
+    if ($flagNames.Count -eq 0) { return $null }
+    return "Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them. (sending $($flagNames -join '/'))"
+}
+
 function Write-PasskeySoftwareWarning {
-    Write-Warning 'Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them.'
+    [CmdletBinding()]
+    param([switch]$OmitUserPresence, [switch]$OmitUserVerification)
+    $message = Get-PasskeySoftwareWarningMessage -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
+    if ($message) { Write-Warning $message }
 }
 
 function New-PasskeyOperationError {

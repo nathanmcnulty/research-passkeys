@@ -26,7 +26,7 @@ function Register-EntraSoftwarePasskeyViaTap {
     Assert-EntraPasskeyDisplayName $DisplayName
     if ($TenantId) { $null = Resolve-EntraRegistrationTenant -TenantId $TenantId -UserPrincipalName $UserPrincipalName }
     if (-not $PSCmdlet.ShouldProcess($UserPrincipalName, "Enroll software passkey '$DisplayName' and save its private credential")) { return }
-    Write-PasskeySoftwareWarning
+    Write-PasskeySoftwareWarning -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
     $context = $null; $stream = $null; $result = $null; $saved = $false; $stage = 'OutputReservation'
     try {
         $path = Resolve-EntraSoftwareOutputPath -OutputPath $OutputPath -UserPrincipalName $UserPrincipalName -DisplayName $DisplayName

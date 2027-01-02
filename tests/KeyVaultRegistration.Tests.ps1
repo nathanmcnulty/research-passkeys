@@ -65,6 +65,22 @@ Describe 'Key Vault registration source contracts' {
         $a.AuthenticatorData[32] | Should -Be (0x45 - $Cleared)
     }
 
+    It 'emits synthetic flag warning matching sent flags <Expected>' -ForEach @(
+        @{ Omit=@{}; Expected='(sending UP/UV)' }
+        @{ Omit=@{OmitUserVerification=$true}; Expected='(sending UP)' }
+        @{ Omit=@{OmitUserPresence=$true}; Expected='(sending UV)' }
+        @{ Omit=@{OmitUserPresence=$true;OmitUserVerification=$true}; Expected=$null }
+    ) {
+        $warnings = @()
+        Write-PasskeySoftwareWarning @Omit -WarningVariable warnings -WarningAction SilentlyContinue
+        if ($null -eq $Expected) {
+            $warnings.Count | Should -Be 0
+        } else {
+            $warnings.Count | Should -Be 1
+            [string]$warnings[0] | Should -Match ([regex]::Escape($Expected))
+        }
+    }
+
     It 'forwards the omitted flags from the curated command' {
         Mock Register-EntraKeyVaultPasskeyViaTap {}
         Register-EntraKeyVaultPasskey -TAP synthetic -UserPrincipalName offline@example.test -KeyVaultName offline-vault -OmitUserVerification -Confirm:$false

@@ -272,7 +272,10 @@ $flags = 0x05
 if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
 if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
 if ($flags -band 0x05) {
-    Write-Warning 'Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them.'
+    $flagNames = @()
+    if ($flags -band 0x01) { $flagNames += 'UP' }
+    if ($flags -band 0x04) { $flagNames += 'UV' }
+    Write-Warning "Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them. (sending $($flagNames -join '/'))"
 }
 [byte[]]$authenticatorData = $rpHash + [byte[]]@($flags) + [byte[]]$counterBytes
 

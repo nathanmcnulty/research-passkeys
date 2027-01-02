@@ -28,7 +28,7 @@ function Register-EntraSoftwarePasskeyViaEstsAuth {
     }
     Assert-EntraPasskeyDisplayName $PasskeyDisplayName
     if (-not $PSCmdlet.ShouldProcess("ESTS session tenant $TenantId", "Enroll software passkey '$PasskeyDisplayName' and save its private credential")) { return }
-    Write-PasskeySoftwareWarning
+    Write-PasskeySoftwareWarning -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
     $context = $null; $stream = $null; $result = $null; $saved = $false; $stage = 'CookieAuthentication'
     try {
         $context = New-EntraRegistrationContext
