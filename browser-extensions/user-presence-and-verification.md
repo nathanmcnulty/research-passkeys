@@ -7,23 +7,29 @@ person was present or verified. The bits can be left out to test how a relying p
 
 | Tool | Sent by default | To change it |
 | --- | --- | --- |
-| PowerShell, Entra and Okta | UP and UV | `-OmitUserPresence`, `-OmitUserVerification` |
-| Python library | UP and UV | `user_present=False`, `user_verified=False` |
-| Python samples | UP and UV | `--omit-user-presence`, `--omit-user-verification` |
-| Maintained browser extension, after the pinned snapshot | UP | two checkboxes in Configuration |
+| PowerShell, Entra and Okta | UP and UV (with warning) | `-OmitUserPresence`, `-OmitUserVerification` |
+| Python library | UP and UV (with warning) | `user_present=False`, `user_verified=False` |
+| Python samples | UP and UV (with warning) | `--omit-user-presence`, `--omit-user-verification` |
+| Function App `POST /api/passkeys/{recordId}/assert` | UP and UV (with warning) | JSON body `"userPresent": false`, `"userVerified": false` |
+| Maintained browser extension, after the pinned snapshot | UP and UV (with warning) | two checkboxes in Configuration |
 
 Entra refuses a passkey registration or sign-in unless both bits are set. PowerShell login results report
 `UserPresenceVerified=false` and `UserVerificationVerified=false` whichever bits are sent.
 
-The extension still asks for approval on every create and get, and shows which bits it will send.
+The extension still asks for approval on every create and get, shows which bits it will send, and warns
+whenever UV is sent without a separate local verifier.
 
 ## Rules for a shared broker
 
-A broker signs for other callers, so these rules still apply there:
+For research and side-by-side demonstrations, the Function App `AssertWithStoredPasskey` route
+(`POST /api/passkeys/{recordId}/assert`) defaults to UP and UV with a warning and allows an integrating
+caller (such as a browser extension or test agent) to pass explicit `userPresent` and `userVerified`
+booleans.
+
+For a production multi-caller broker, these rules still apply:
 
 - it must not trust client-supplied `userPresent` or `userVerified` booleans.
 - the component that authorizes the operation builds the authenticator data and sets the bits from verified internal state.
-- the Function assertion routes return 501 until that exists.
 
 ## Reusable work
 

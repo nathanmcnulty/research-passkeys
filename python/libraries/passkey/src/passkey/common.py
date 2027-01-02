@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import uuid
+import warnings
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -97,7 +98,22 @@ def validate_credential_algorithm(credential: dict[str, object]) -> None:
         raise PasskeyValidationError("Unsupported signatureAlgorithm. Python supports only ES256.")
 
 
-def authenticator_flags(*, user_present: bool, user_verified: bool, attested: bool = False) -> bytes:
+SYNTHETIC_FLAGS_WARNING = (
+    "Research automation only: not a FIDO-certified authenticator. "
+    "These flows do not perform authenticator user presence or verification; "
+    "any UP/UV flags are synthetic. Tenant policy may reject them."
+)
+
+
+def warn_synthetic_flags(*, user_present: bool, user_verified: bool, stacklevel: int = 2) -> None:
+    if user_present or user_verified:
+        flags = "/".join(name for name, enabled in (("UP", user_present), ("UV", user_verified)) if enabled)
+        warnings.warn(f"{SYNTHETIC_FLAGS_WARNING} (sending {flags})", UserWarning, stacklevel=stacklevel)
+
+
+def authenticator_flags(*, user_present: bool, user_verified: bool, attested: bool = False, warn: bool = True) -> bytes:
+    if warn:
+        warn_synthetic_flags(user_present=user_present, user_verified=user_verified, stacklevel=3)
     return bytes([(0x01 if user_present else 0) | (0x04 if user_verified else 0) | (0x40 if attested else 0)])
 
 

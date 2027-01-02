@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -271,6 +271,9 @@ $counterBytes = [BitConverter]::GetBytes([uint32]$SignCount)
 $flags = 0x05
 if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
 if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+if ($flags -band 0x05) {
+    Write-Warning 'Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them.'
+}
 [byte[]]$authenticatorData = $rpHash + [byte[]]@($flags) + [byte[]]$counterBytes
 
 $clientDataJson = [ordered]@{

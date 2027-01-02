@@ -2,6 +2,7 @@ import base64
 import json
 import sys
 import unittest
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -54,6 +55,23 @@ class FakeSession(requests.Session):
 
 
 class AuthenticatorFlagTests(unittest.TestCase):
+    def test_synthetic_flags_warning(self):
+        from passkey.common import authenticator_flags
+
+        for present, verified, _expected in CASES:
+            with self.subTest(present=present, verified=verified):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    authenticator_flags(user_present=present, user_verified=verified)
+                    okta_common.authenticator_flags(user_present=present, user_verified=verified)
+                if present or verified:
+                    self.assertEqual(len(caught), 2)
+                    for item in caught:
+                        self.assertIs(item.category, UserWarning)
+                        self.assertIn("synthetic", str(item.message))
+                else:
+                    self.assertEqual(len(caught), 0)
+
     def test_registration(self):
         key = SimpleNamespace(public_key_x=bytes(32), public_key_y=bytes(32))
         for present, verified, expected in CASES:

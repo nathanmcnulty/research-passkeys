@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -361,6 +361,9 @@ if ([BitConverter]::IsLittleEndian) { [Array]::Reverse($counterBytes) }
 $flags = 0x05
 if ($OmitUserPresence) { $flags = $flags -band -bnot 0x01 }
 if ($OmitUserVerification) { $flags = $flags -band -bnot 0x04 }
+if ($flags -band 0x05) {
+    Write-Warning 'Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them.'
+}
 $authData = [byte[]]($rpHash + [byte[]]@($flags) + $counterBytes)
 $clientDataJson = [ordered]@{ type = 'webauthn.get'; challenge = [string]$challengeData.challenge; origin = $origin; crossOrigin = $false } | ConvertTo-Json -Compress
 $clientDataBytes = [Text.Encoding]::UTF8.GetBytes($clientDataJson)
