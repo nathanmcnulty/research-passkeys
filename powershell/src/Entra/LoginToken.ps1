@@ -671,7 +671,8 @@ function Invoke-EntraPasskeyLoginForSession {
     $loginParams['PassThru'] = $true
     $loginParams['IncludeAuthenticationSession'] = $true
     if ($QuietWarningsToStderr) {
-        [Console]::Error.WriteLine('WARNING: Research automation only: not a FIDO-certified authenticator. These flows do not perform authenticator user presence or verification; any UP/UV flags are synthetic. Tenant policy may reject them.')
+        $warningMessage = Get-PasskeySoftwareWarningMessage -OmitUserPresence:([bool]$loginParams['OmitUserPresence']) -OmitUserVerification:([bool]$loginParams['OmitUserVerification'])
+        if ($warningMessage) { [Console]::Error.WriteLine("WARNING: $warningMessage") }
         $loginParams['WarningAction'] = 'SilentlyContinue'
     }
     $login = Invoke-EntraPasskeyLogin @loginParams

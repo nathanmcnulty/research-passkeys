@@ -35,7 +35,7 @@ function Register-EntraSoftwarePasskey {
         $configuration.DisplayName = $DisplayName
         Assert-EntraPasskeyDisplayName $DisplayName
         if (-not $PSCmdlet.ShouldProcess($UserUpn, "Register software passkey '$DisplayName' and save its credential record")) { return }
-        Write-PasskeySoftwareWarning
+        Write-PasskeySoftwareWarning -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
         $path = $null; $stream = $null; $result = $null
         $context = [pscustomobject]@{ Stage = 'OutputReservation'; EnrollmentStatus = 'NotStarted'
             RecoveryOutputPath = $null; RecoveryCredentialId = $null; RecoveryOutputState = 'NotStarted' }

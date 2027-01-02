@@ -89,7 +89,7 @@ function Invoke-EntraPasskeyLogin {
         $context=$null
         try {
             $context=Resolve-EntraLoginContext -Parameters $parameters
-            Write-PasskeySoftwareWarning
+            Write-PasskeySoftwareWarning -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
             Start-EntraPasskeyLogin -Context $context
             New-EntraPasskeyAssertion -Context $context
             Submit-EntraPasskeyAssertion -Context $context

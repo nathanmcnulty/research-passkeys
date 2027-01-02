@@ -53,7 +53,7 @@ param(
     if ([string]::IsNullOrEmpty($PasskeyDisplayName)) { $PasskeyDisplayName = "TokenForge $(Get-Date -Format yyMMdd)" }
     Assert-EntraPasskeyDisplayName $PasskeyDisplayName
     if (-not $PSCmdlet.ShouldProcess("$KeyVaultName / Entra passkey enrollment", 'Authenticate, create a Key Vault key, enroll the passkey, and save its credential record')) { return }
-    Write-PasskeySoftwareWarning
+    Write-PasskeySoftwareWarning -OmitUserPresence:$OmitUserPresence -OmitUserVerification:$OmitUserVerification
     $context = $null; $key = $null; $token = $null; $attestation = $null
     try {
         $context = New-EntraRegistrationContext -RedirectUri $RedirectUri -UserAgent $UserAgent
